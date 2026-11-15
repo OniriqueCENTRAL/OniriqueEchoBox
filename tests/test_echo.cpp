@@ -283,6 +283,40 @@ int main()
         check (error < 1.0e-6, "and so is bypass");
     }
 
+    // The EQ, IN and OUT: a low cut at 1 kHz takes a 100 Hz tone out of the
+    // echoes, and the dry sound, mixed with them, is left as it was.
+    {
+        std::vector<float> tone ((size_t) ms (500));
+
+        for (size_t i = 0; i < tone.size(); ++i)
+            tone[i] = 0.5f * (float) std::sin (2.0 * M_PI * 100.0 * (double) i / kSr);
+
+        auto echoesOf = [&] (const ebx::Settings& s)
+        {
+            const auto out = play (s, tone);
+            std::vector<float> wet (tone.size());
+
+            for (size_t i = 0; i < tone.size(); ++i)
+                wet[i] = out[0][i] - tone[i];   // at mix 50 %, dry and echoes both at full
+
+            return rmsBetween (wet, ms (200), ms (500));
+        };
+
+        auto s = clean();
+        s.character = 0.0f;
+        s.mix = 0.5f;
+        const auto flat = echoesOf (s);
+
+        for (auto out : { false, true })
+        {
+            auto cut = s;
+            (out ? cut.eqOut : cut.eqIn).v[ebx::Eq::lowCut] = 1000.0f;
+            const auto drop = 20.0 * std::log10 (echoesOf (cut) / flat);
+            std::printf ("    EQ %s low cut at 1 kHz on a 100 Hz tone: echoes %.1f dB\n", out ? "OUT" : "IN", drop);
+            check (drop < -30.0, out ? "EQ OUT cuts the echoes, not the dry sound" : "EQ IN cuts what goes onto the tape, not the dry sound");
+        }
+    }
+
     // Nothing blows up, from one end of the character to the other, fed
     // back past the top.
     {

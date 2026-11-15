@@ -61,6 +61,9 @@ public:
     float getWobbleNow() const noexcept { return wobbleNow.load (std::memory_order_relaxed); }
     double getBpm() const noexcept { return bpm.load (std::memory_order_relaxed); }
 
+    /** The echo itself, for the spectrum under the EQ. */
+    const ebx::Echo& getEcho() const noexcept { return echo; }
+
     //==============================================================================
     /** A trace of the levels, a frame every so often, for the editor to draw
         what has just been heard. */

@@ -214,6 +214,7 @@ void Echo::prepare (double rate, int inputs, int outputs)
     }
 
     space.prepare (sampleRate);
+    eqStale = true;
 
     wow.setRate (0.55, sampleRate);
     flutter.setRate (7.1, sampleRate);
@@ -234,6 +235,12 @@ void Echo::reset()
     }
 
     space.reset();
+
+    for (int b = 0; b < Eq::kBands; ++b)
+    {
+        eqInFilters[b].reset();
+        eqOutFilters[b].reset();
+    }
 
     const auto& s = settings;
     glidedSamples = std::min (std::max (s.timeMs, kMinTimeMs) * sampleRate / 1000.0,
@@ -300,10 +307,36 @@ float Echo::shape (float x, float analog, float drive) const noexcept
     return clean + (tape - clean) * analog;
 }
 
+void Echo::designEq (const Eq& eq, onirique::Biquad (&filters)[Eq::kBands], bool (&on)[Eq::kBands], Eq& designed) noexcept
+{
+    onirique::BiquadCoeffs c[Eq::kBands];
+    bool now[Eq::kBands];
+    eq.design (sampleRate, c, now);
+
+    for (int b = 0; b < Eq::kBands; ++b)
+    {
+        if (now[b] && ! on[b])
+            filters[b].reset();     // a band waking up starts from silence, not from where it was left
+
+        filters[b].setCoeffs (c[b]);
+        on[b] = now[b];
+    }
+
+    designed = eq;
+}
+
 void Echo::process (const float* const* in, float* const* out, int numSamples) noexcept
 {
     const auto& s = settings;
     const auto sr = (float) sampleRate;
+
+    if (eqStale || s.eqIn != eqInDesigned)
+        designEq (s.eqIn, eqInFilters, eqInOn, eqInDesigned);
+
+    if (eqStale || s.eqOut != eqOutDesigned)
+        designEq (s.eqOut, eqOutFilters, eqOutOn, eqOutDesigned);
+
+    eqStale = false;
 
     const auto mask = headMask (s.heads);
     const auto top = highestHead (mask);
@@ -468,14 +501,28 @@ void Echo::process (const float* const* in, float* const* out, int numSamples) n
         for (int c = 0; c < sides; ++c)
             inputs[c] = in[std::min (c, numIn - 1)][i];
 
+        // The EQ IN shapes what goes onto the tape; the dry sound is left alone.
+        float fed[kMaxChannels];
+
+        for (int c = 0; c < sides; ++c)
+        {
+            auto x = inputs[c];
+
+            for (int b = 0; b < Eq::kBands; ++b)
+                if (eqInOn[b])
+                    x = eqInFilters[b].process (x, c);
+
+            fed[c] = x;
+        }
+
         const auto p = sides > 1 ? pingSmoothed : 0.0f;
-        const auto both = sides > 1 ? 0.5f * (inputs[0] + inputs[1]) : inputs[0];
+        const auto both = sides > 1 ? 0.5f * (fed[0] + fed[1]) : fed[0];
 
         for (int c = 0; c < sides; ++c)
         {
             auto& ch = channels[(size_t) c];
             const auto other = sides > 1 ? back[1 - c] : back[c];
-            const auto feed = c == 0 ? inputs[0] * (1.0f - p) + both * p : inputs[c] * (1.0f - p);
+            const auto feed = c == 0 ? fed[0] * (1.0f - p) + both * p : fed[c] * (1.0f - p);
             const auto returned = back[c] * (1.0f - p) + other * p;
 
             const auto recorded = shape (feed * (1.0f - freezeAmount) + returned * (1.0f - freezeAmount) + hiss * nextNoise(),
@@ -515,6 +562,19 @@ void Echo::process (const float* const* in, float* const* out, int numSamples) n
         {
             spaceIdle = true;
         }
+
+        // The EQ OUT: the repeats as they come off the tape, space and all.
+        for (int b = 0; b < Eq::kBands; ++b)
+            if (eqOutOn[b])
+            {
+                wetL = eqOutFilters[b].process (wetL, 0);
+                wetR = eqOutFilters[b].process (wetR, 1);
+            }
+
+        const auto sp = scopePos.load (std::memory_order_relaxed);
+        scopeIn[(size_t) sp].store (0.5f * (fed[0] + fed[sides - 1]), std::memory_order_relaxed);
+        scopeOut[(size_t) sp].store (0.5f * (wetL + wetR), std::memory_order_relaxed);
+        scopePos.store ((sp + 1) & (kScope - 1), std::memory_order_release);
 
         const float wetOut[kMaxChannels] = { ceiling (wetL) * delayOutGain, ceiling (wetR) * delayOutGain };
 

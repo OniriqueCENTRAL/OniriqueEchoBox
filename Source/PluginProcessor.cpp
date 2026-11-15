@@ -146,6 +146,43 @@ namespace
         number ("pingpong", "Ping-Pong", hundred, defaults.pingPong * 100.0f, percent());
         number ("space", "Space", hundred, defaults.space * 100.0f, percent());
 
+        // The EQ, IN (what goes onto the tape) and OUT (the repeats), as on ONIRIQUE VERB.
+        // Flat by default, so that what was saved before it came sounds the same.
+        {
+            auto hertz = Attributes()
+                .withStringFromValueFunction ([] (float v, int)
+                                              {
+                                                  return v >= 1000.0f ? String (v / 1000.0f, v >= 10000.0f ? 1 : 2) + " kHz"
+                                                                      : String (roundToInt (v)) + " Hz";
+                                              })
+                .withValueFromStringFunction ([] (const String& t)
+                                              {
+                                                  const auto v = parseNumber (t);
+                                                  return t.containsIgnoreCase ("k") ? v * 1000.0f : v;
+                                              });
+
+            auto skewed = [] (float low, float high, float centre)
+            {
+                NormalisableRange<float> r (low, high, 0.0f);
+                r.setSkewForCentre (centre);
+                return r;
+            };
+
+            const ebx::Eq flat;
+            const NormalisableRange<float> ranges[ebx::Eq::kValues] {
+                skewed (20.0f, 1000.0f, 200.0f), skewed (1000.0f, 20000.0f, 6000.0f),
+                skewed (40.0f, 1000.0f, 200.0f), { -12.0f, 12.0f, 0.1f },
+                skewed (200.0f, 8000.0f, 1200.0f), { -12.0f, 12.0f, 0.1f },
+                skewed (1500.0f, 16000.0f, 6000.0f), { -12.0f, 12.0f, 0.1f } };
+            const char* const names[ebx::Eq::kValues] { "Low Cut", "High Cut", "Low Freq", "Low Gain",
+                                                        "Mid Freq", "Mid Gain", "High Freq", "High Gain" };
+
+            for (int side = 0; side < 2; ++side)
+                for (int k = 0; k < ebx::Eq::kValues; ++k)
+                    number (ebx::kEqIds[side][k], String (side == 0 ? "EQ In " : "EQ Out ") + names[k], ranges[k],
+                            flat.v[(size_t) k], k % 2 == 1 && k > 1 ? signedValue (1, "dB") : hertz);
+        }
+
         layout.add (std::make_unique<AudioParameterBool> (ParameterID { "freeze", 1 }, "Freeze", false));
         number ("out", "Output", { -24.0f, 12.0f, 0.1f }, defaults.outDb, signedValue (1, "dB"));
         layout.add (std::make_unique<AudioParameterBool> (ParameterID { "bypass", 1 }, "Bypass", false));
@@ -269,10 +306,15 @@ struct EchoBoxProcessor::Raw
         character = get ("character"); tone = get ("tone");       pitch = get ("pitch");
         wobble = get ("wobble");     pingPong = get ("pingpong"); space = get ("space");
         freeze = get ("freeze");     out = get ("out");           bypass = get ("bypass");
+
+        for (int side = 0; side < 2; ++side)
+            for (int k = 0; k < ebx::Eq::kValues; ++k)
+                eq[side][k] = get (ebx::kEqIds[side][k]);
     }
 
     std::atomic<float> *time, *sync, *division, *feedback, *mix, *delayOut, *heads, *character, *tone, *pitch,
                        *wobble, *pingPong, *space, *freeze, *out, *bypass;
+    std::atomic<float>* eq[2][ebx::Eq::kValues];
 };
 
 //==============================================================================
@@ -334,6 +376,12 @@ ebx::Settings EchoBoxProcessor::readSettings() const noexcept
     s.freeze = r.freeze->load() > 0.5f;
     s.outDb = r.out->load();
     s.bypass = r.bypass->load() > 0.5f;
+
+    for (int k = 0; k < ebx::Eq::kValues; ++k)
+    {
+        s.eqIn.v[(size_t) k] = r.eq[0][k]->load();
+        s.eqOut.v[(size_t) k] = r.eq[1][k]->load();
+    }
 
     return s;
 }

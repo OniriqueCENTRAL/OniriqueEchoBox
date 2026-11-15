@@ -93,6 +93,7 @@ EchoBoxEditor::EchoBoxEditor (EchoBoxProcessor& p)
     auto& state = processor.apvts;
 
     addAndMakeVisible (display);
+    addAndMakeVisible (eq);
 
     // Presets.
     for (auto* b : { &previousButton, &nextButton, &saveButton, &deleteButton, &slotAButton, &slotBButton, &copyButton })
@@ -199,6 +200,7 @@ EchoBoxEditor::EchoBoxEditor (EchoBoxProcessor& p)
     addAndMakeVisible (output);
 
     // What each control does, for a pointer that rests on it.
+    describe ({ &eq }, "L'EQ de l'écho, comme sur ONIRIQUE VERB, avec le spectre en direct. IN : ce qui entre dans l'écho (le son sec n'est pas touché). OUT : les répétitions qui en sortent. Tire les points : les coupes en largeur ; grave, médium et aigu en largeur (fréquence) et en hauteur (gain). Double-clic sur un point : retour à zéro.");
     describe ({ &presetBox }, "Le preset chargé. Un clic ouvre le navigateur : les presets en colonnes, à filtrer par origine et par type d'écho, ou à chercher par nom.");
     describe ({ &previousButton, &nextButton }, "Le preset d'avant, le preset d'après, parmi ceux que les filtres du navigateur laissent passer.");
     describe ({ &saveButton }, "Enregistre les réglages comme un preset à toi : tape son nom, puis Entrée.");
@@ -338,6 +340,8 @@ void EchoBoxEditor::timerCallback()
         std::function<void (juce::Component&)> all = [&all] (juce::Component& k) { k.repaint(); for (auto* ch : k.getChildren()) all (*ch); };
         all (*this);
     }
+    eq.tick (1.0 / 30.0);
+
     // What a preset, the other slot or the host may have changed under us.
     const auto name = processor.getPresetName();
 
@@ -592,7 +596,10 @@ void EchoBoxEditor::resized()
         lower.removeFromLeft (kPanelGap);
     }
 
-    display.setBounds (bounds.reduced (14, 12));
+    auto screen = bounds.reduced (14, 12);
+    eq.setBounds (screen.removeFromRight (jlimit (320, 460, screen.getWidth() * 34 / 100)));
+    screen.removeFromRight (kPanelGap);
+    display.setBounds (screen);
 
     // The browser lies over everything under the header.
     browser.setBounds (getLocalBounds().withTrimmedTop (headerHeight()).reduced (14, 12));

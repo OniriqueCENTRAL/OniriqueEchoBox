@@ -88,6 +88,7 @@ target_sources(OniriqueEchoBox PRIVATE
     Source/PluginEditor.cpp
     Source/ui/PresetBrowser.cpp
     Source/ui/EchoDisplay.cpp
+    Source/ui/EqView.cpp
     Source/ui/Theme.cpp)
 
 # The licence every Onirique plugin carries: the folder is copied as it is from
@@ -112,6 +113,7 @@ target_link_libraries(OniriqueEchoBox
         echobox_core
         EchoBoxAssets
         juce::juce_audio_utils
+        juce::juce_dsp
         juce::juce_audio_processors
     PUBLIC
         juce::juce_recommended_config_flags

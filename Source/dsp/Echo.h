@@ -1,10 +1,14 @@
 // Onirique EchoBox — the echo itself: three heads on one line, from digital to tape
 #pragma once
 
+#include <algorithm>
 #include <array>
+#include <atomic>
 #include <cmath>
 #include <cstdint>
 #include <vector>
+
+#include "Biquad.h"
 
 namespace ebx
 {
@@ -35,6 +39,42 @@ inline const char* const kDivisionNames[kNumDivisions] = { "1/32", "1/16T", "1/1
 inline const float kDivisionBeats[kNumDivisions] = { 0.125f, 1.0f / 6.0f, 0.25f, 0.375f, 1.0f / 3.0f, 0.5f, 0.75f,
                                                      2.0f / 3.0f, 1.0f, 1.5f, 2.0f, 3.0f, 4.0f };
 
+/** An EQ of five bands, the same as ONIRIQUE VERB's: low cut, low shelf,
+    mid bell, high shelf, high cut. One shapes what goes onto the tape (IN),
+    the other the repeats that come off it (OUT); the dry sound is never
+    touched. The same design serves the sound and the curve on screen. */
+struct Eq
+{
+    static constexpr int kBands = 5, kValues = 8;
+    enum Value { lowCut, highCut, lowFreq, lowGain, midFreq, midGain, highFreq, highGain };
+
+    std::array<float, kValues> v { 20.0f, 20000.0f, 200.0f, 0.0f, 1000.0f, 0.0f, 6000.0f, 0.0f };
+
+    bool operator== (const Eq& o) const noexcept { return v == o.v; }
+    bool operator!= (const Eq& o) const noexcept { return v != o.v; }
+
+    /** The five filters; on[b] is false where a band changes nothing, and it is then skipped. */
+    void design (double fs, onirique::BiquadCoeffs (&c)[kBands], bool (&on)[kBands]) const noexcept
+    {
+        using C = onirique::BiquadCoeffs;
+        c[0] = C::highpass (fs, std::clamp (v[lowCut], 20.0f, 1000.0f), 0.707);
+        c[1] = C::lowShelf (fs, v[lowFreq], 0.707, v[lowGain]);
+        c[2] = C::peaking (fs, v[midFreq], 0.9, v[midGain]);
+        c[3] = C::highShelf (fs, v[highFreq], 0.707, v[highGain]);
+        c[4] = C::lowpass (fs, std::min ((double) std::clamp (v[highCut], 1000.0f, 20000.0f), 0.45 * fs), 0.707);
+        on[0] = v[lowCut] > 20.5f;
+        on[1] = std::abs (v[lowGain]) > 0.05f;
+        on[2] = std::abs (v[midGain]) > 0.05f;
+        on[3] = std::abs (v[highGain]) > 0.05f;
+        on[4] = v[highCut] < 19990.0f;
+    }
+};
+
+/** The parameters of each EQ, in the order of Eq::Value. */
+inline const char* const kEqIds[2][Eq::kValues] = {
+    { "inLowCut", "inHighCut", "inLowFreq", "inLowGain", "inMidFreq", "inMidGain", "inHighFreq", "inHighGain" },
+    { "outLowCut", "outHighCut", "outLowFreq", "outLowGain", "outMidFreq", "outMidGain", "outHighFreq", "outHighGain" } };
+
 /** Everything the echo is told, in plain units. */
 struct Settings
 {
@@ -52,6 +92,7 @@ struct Settings
     float delayOutDb = 0.0f;    // the level of the echoes alone, before the mix
     float outDb = 0.0f;
     bool bypass = false;
+    Eq eqIn, eqOut;
 };
 
 //==============================================================================
@@ -195,7 +236,22 @@ public:
     /** The unsteadiness of the tape just now, -1 .. 1, for the reels. */
     float wobbleNow() const noexcept { return wobbleShown; }
 
+    /** The last samples, oldest first, of what goes onto the tape (after the
+        EQ IN) or of the repeats (after the EQ OUT), for the spectrum. */
+    static constexpr int kScope = 4096;
+    void copyScope (bool repeats, float* dest) const noexcept
+    {
+        const auto end = scopePos.load (std::memory_order_acquire);
+        const auto& src = repeats ? scopeOut : scopeIn;
+        for (int i = 0; i < kScope; ++i)
+            dest[i] = src[(size_t) ((end + i) & (kScope - 1))].load (std::memory_order_relaxed);
+    }
+
+    double getSampleRate() const noexcept { return sampleRate; }
+
 private:
+    void designEq (const Eq&, onirique::Biquad (&)[Eq::kBands], bool (&)[Eq::kBands], Eq& designed) noexcept;
+
     float readLine (int channel, double delaySamples) const noexcept;
     float shape (float x, float analog, float drive) const noexcept;
 
@@ -223,6 +279,14 @@ private:
     float outGain = 1.0f, dryAmount = 1.0f, wetAmount = 0.0f, feedbackSmoothed = 0.0f, delayOutGain = 1.0f;
     float spaceSmoothed = 0.0f, pingSmoothed = 0.0f;
     bool spaceIdle = true;
+
+    onirique::Biquad eqInFilters[Eq::kBands], eqOutFilters[Eq::kBands];
+    bool eqInOn[Eq::kBands] {}, eqOutOn[Eq::kBands] {};
+    Eq eqInDesigned, eqOutDesigned;
+    bool eqStale = true;            // a new sample rate: both are designed again
+
+    std::array<std::atomic<float>, kScope> scopeIn {}, scopeOut {};
+    std::atomic<int> scopePos { 0 };
 
     /** A sine kept by turning a point round a circle: two multiplies a
         sample instead of a call to sin. */

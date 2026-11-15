@@ -10,6 +10,7 @@
 #include "PluginProcessor.h"
 #include "ui/Controls.h"
 #include "ui/EchoDisplay.h"
+#include "ui/EqView.h"
 #include "ui/PresetBrowser.h"
 #include "ui/Theme.h"
 
@@ -94,6 +95,7 @@ private:
     int headerHeight() const { return roundToInt (50.0f * (float) getWidth() / (float) kBarUnits); }
 
     EchoDisplay display;
+    EqView eq { processor };    // IN and OUT, beside the screen
 
     // The header: presets, the two slots, and bypass.
     TextButton previousButton { "<" }, nextButton { ">" }, saveButton { "SAVE" }, deleteButton { "DELETE" };
