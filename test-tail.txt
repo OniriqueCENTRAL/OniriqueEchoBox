@@ -1,0 +1,7 @@
+Test project D:/a/OniriqueEchoBox/OniriqueEchoBox/build
+    Start 1: echo
+1/1 Test #1: echo .............................   Passed    0.91 sec
+
+100% tests passed out of 1
+
+Total Test time (real) =   0.96 sec
