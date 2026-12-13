@@ -208,7 +208,7 @@ EchoBoxEditor::EchoBoxEditor (EchoBoxProcessor& p)
     describe ({ &slotAButton, &slotBButton }, "A et B : deux réglages côte à côte, pour comparer.");
     describe ({ &copyButton }, "Copie les réglages qu'on écoute dans l'autre slot.");
     describe ({ &bypassButton }, "Bypass : l'entrée telle qu'elle est arrivée.");
-    describe ({ &display }, "À gauche, la machine : une puce numérique qui devient un magnéto à bande quand le caractère tourne vers TAPE, avec ses têtes de lecture. À droite, les répétitions qu'un son va produire : une marque par écho, aussi haute qu'il revient fort, la gauche au-dessus, la droite en dessous. Un curseur part de la dernière note jouée et allume chaque écho au moment où il sonne. En bas, ce qui vient de sortir.");
+    describe ({ &display }, "À gauche, la machine : une puce numérique qui devient un magnéto à bande quand le caractère tourne vers TAPE, avec ses têtes de lecture. À droite, les répétitions qu'un son va produire : une marque par écho, aussi haute qu'il revient fort, la gauche au-dessus, la droite en dessous.  Glisse une répétition vers le haut ou le bas pour régler son volume, clique dessus pour l’envoyer à gauche, des deux côtés ou à droite ; double-clic pour revenir au delay normal. Un curseur part de la dernière note jouée et allume chaque écho au moment où il sonne. En bas, ce qui vient de sortir.");
 
     describe ({ &time }, "Time : le temps entre le son et son premier écho (tête 1). Avec Sync, une valeur de note calée sur le tempo du morceau.");
     describe ({ &syncButton }, "Sync : cale le temps sur le tempo du DAW, en valeurs de notes (1/4, 1/8 pointée, triolets...).");
@@ -377,7 +377,13 @@ void EchoBoxEditor::timerCallback()
 
     // What counts for nothing as things stand is drawn fainter: the crossing
     // of repeats that are not fed back.
-    pingPong.setAlpha (feedback.slider.getValue() > 0.0 ? 1.0f : 0.4f);
+    // and, while the repeats are drawn by hand, the feedback, the heads and the crossing.
+    const auto drawn = processor.apvts.getRawParameterValue ("pattern")->load() > 0.5f;
+    pingPong.setAlpha (feedback.slider.getValue() > 0.0 && ! drawn ? 1.0f : 0.4f);
+    feedback.setAlpha (drawn ? 0.4f : 1.0f);
+
+    for (auto& button : headButtons)
+        button.setAlpha (drawn ? 0.4f : 1.0f);
 
     display.repaint();
     updateHoverTip();

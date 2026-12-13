@@ -22,13 +22,21 @@ namespace onirique
 
     Under them, what has just gone in and come out, scrolling.
 
-    It only shows; nothing in it is dragged. */
+    The repeats can be drawn by hand: drag one up or down for how loud it
+    is, click it to send it left, both sides or right. The first touch turns
+    the echo into that pattern, starting from what it was; a double-click
+    gives it back to the feedback. */
 class EchoDisplay final : public Component
 {
 public:
     explicit EchoDisplay (EchoBoxProcessor&);
 
     void paint (Graphics&) override;
+    void mouseMove (const MouseEvent&) override;
+    void mouseDown (const MouseEvent&) override;
+    void mouseDrag (const MouseEvent&) override;
+    void mouseUp (const MouseEvent&) override;
+    void mouseDoubleClick (const MouseEvent&) override;
 
     /** The colour of the character: electric blue, white in the middle, the
         warm red of tape. */
@@ -46,7 +54,17 @@ private:
         there has been none within reach of the trace. */
     float lastHitAgeMs() const;
 
+    /** The pattern step under a point, or -1. */
+    int stepAt (Point<float>) const;
+    void setParameter (const String& id, float value);
+
     EchoBoxProcessor& processor;
+
+    // Where the repeats were last drawn, for the mouse.
+    Rectangle<float> repeatsPlot;
+    float plotLeft = 0.0f, plotWidth = 1.0f, plotSpanMs = 1.0f, plotMid = 0.0f, plotHalf = 1.0f, plotTimeMs = 1.0f, plotHeard = 1.0f;
+    int dragStep = -1;
+    bool dragged = false, justStarted = false;
 
     double lastPaint = 0.0;
     float reelAngle = 0.0f, scan = 0.0f;

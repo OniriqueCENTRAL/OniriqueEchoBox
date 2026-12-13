@@ -354,6 +354,27 @@ int main()
         check (finite && highest < 1.5f, "nothing blows up");
     }
 
+    // A pattern: each repeat as loud as drawn, on its own side, nothing more.
+    {
+        auto s = clean();
+        s.character = 0.0f;     // pure digital: what comes back is what went in
+        s.pattern = true;
+        s.stepLevel = { 0.8f, 0.3f, 0.6f };
+        s.stepSide = { 0, -1, 1 };
+        std::vector<float> click (4800, 0.0f);
+        click[10] = 1.0f;
+        const auto out = play (s, click, (size_t) (kSr * 0.6));
+        const auto at = [&] (int side, int k) { return peakBetween (out[(size_t) side], 10 + 4800 * (size_t) k - 200, 10 + 4800 * (size_t) k + 200); };
+
+        check (std::abs (at (0, 1) - 0.8f) < 0.05f && std::abs (at (1, 1) - 0.8f) < 0.05f, "pattern: the first repeat, both sides, as drawn");
+        check (std::abs (at (0, 2) - 0.3f) < 0.05f && at (1, 2) < 0.01f, "pattern: the second, quieter, on the left only");
+        check (std::abs (at (1, 3) - 0.6f) < 0.05f && at (0, 3) < 0.01f, "pattern: the third, louder than the second, on the right only");
+        check (at (0, 4) < 0.01f && at (1, 4) < 0.01f, "pattern: nothing after the last step drawn");
+
+        const auto drawn = ebx::predictRepeats (s, 100.0f, 1000.0f);
+        check (drawn.size() == 10 && drawn[1].level[0] == 0.3f && drawn[1].level[1] == 0.0f, "pattern: drawn as set");
+    }
+
     // The drawing agrees with the sound.
     {
         auto s = clean();

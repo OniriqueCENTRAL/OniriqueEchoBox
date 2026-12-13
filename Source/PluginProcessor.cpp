@@ -183,6 +183,17 @@ namespace
                             flat.v[(size_t) k], k % 2 == 1 && k > 1 ? signedValue (1, "dB") : hertz);
         }
 
+        // The pattern, drawn on the screen: off by default, so that what was
+        // saved before it came sounds the same.
+        layout.add (std::make_unique<AudioParameterBool> (ParameterID { "pattern", 1 }, "Pattern", false));
+
+        for (int k = 1; k <= ebx::kPatternSteps; ++k)
+        {
+            number ("step" + String (k), "Repeat " + String (k) + " Level", hundred, 0.0f, percent());
+            layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "side" + String (k), 1 },
+                                                                "Repeat " + String (k) + " Side", StringArray { "L", "C", "R" }, 1));
+        }
+
         layout.add (std::make_unique<AudioParameterBool> (ParameterID { "freeze", 1 }, "Freeze", false));
         number ("out", "Output", { -24.0f, 12.0f, 0.1f }, defaults.outDb, signedValue (1, "dB"));
         layout.add (std::make_unique<AudioParameterBool> (ParameterID { "bypass", 1 }, "Bypass", false));
@@ -310,11 +321,20 @@ struct EchoBoxProcessor::Raw
         for (int side = 0; side < 2; ++side)
             for (int k = 0; k < ebx::Eq::kValues; ++k)
                 eq[side][k] = get (ebx::kEqIds[side][k]);
+
+        pattern = get ("pattern");
+
+        for (int k = 0; k < ebx::kPatternSteps; ++k)
+        {
+            stepLevel[k] = get ("step" + String (k + 1));
+            stepSide[k] = get ("side" + String (k + 1));
+        }
     }
 
     std::atomic<float> *time, *sync, *division, *feedback, *mix, *delayOut, *heads, *character, *tone, *pitch,
                        *wobble, *pingPong, *space, *freeze, *out, *bypass;
     std::atomic<float>* eq[2][ebx::Eq::kValues];
+    std::atomic<float> *pattern, *stepLevel[ebx::kPatternSteps], *stepSide[ebx::kPatternSteps];
 };
 
 //==============================================================================
@@ -381,6 +401,14 @@ ebx::Settings EchoBoxProcessor::readSettings() const noexcept
     {
         s.eqIn.v[(size_t) k] = r.eq[0][k]->load();
         s.eqOut.v[(size_t) k] = r.eq[1][k]->load();
+    }
+
+    s.pattern = r.pattern->load() > 0.5f;
+
+    for (int k = 0; k < ebx::kPatternSteps; ++k)
+    {
+        s.stepLevel[(size_t) k] = r.stepLevel[k]->load() * 0.01f;
+        s.stepSide[(size_t) k] = roundToInt (r.stepSide[k]->load()) - 1;
     }
 
     return s;
@@ -697,7 +725,8 @@ int EchoBoxProcessor::typesOf (const ValueTree& snapshot) const
 
     // What makes a pattern: more than one head, repeats that cross over,
     // or a time on the beat.
-    if (ebx::countHeads (ebx::headMask (roundToInt (value ("heads")))) > 1 || value ("pingpong") >= 50.0f || value ("sync") > 0.5f)
+    if (ebx::countHeads (ebx::headMask (roundToInt (value ("heads")))) > 1 || value ("pingpong") >= 50.0f || value ("sync") > 0.5f
+        || value ("pattern") > 0.5f)
         types |= rhythmic;
 
     return types;

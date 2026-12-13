@@ -368,6 +368,15 @@ void EchoDisplay::paintRepeats (Graphics& g, Rectangle<float> area, const ebx::S
     for (auto& r : repeats)
         for (auto& level : r.level)
             level *= heardAt;
+
+    repeatsPlot = plot;
+    plotLeft = left;
+    plotWidth = width;
+    plotSpanMs = spanMs;
+    plotMid = mid;
+    plotHalf = halfHeight;
+    plotTimeMs = s.timeMs;
+    plotHeard = heardAt;
     const auto hitAge = s.bypass ? -1.0f : lastHitAgeMs();
     const auto wobble = processor.getWobbleNow() * s.wobble;
 
@@ -528,6 +537,12 @@ void EchoDisplay::paintRepeats (Graphics& g, Rectangle<float> area, const ebx::S
     }
 
     // What is not plain to see from the marks alone.
+    g.setFont (capsFont (8.5f));
+    g.setColour (s.pattern ? colour : haze.withAlpha (0.7f));
+    g.drawText (s.pattern ? String::fromUTF8 ("PATTERN  ·  DRAG: LEVEL  ·  CLICK: L / C / R  ·  DOUBLE-CLICK: RESET")
+                          : String ("DRAG A REPEAT TO SHAPE IT"),
+                plot.withTrimmedLeft (40.0f).removeFromTop (12.0f), Justification::centredLeft, false);
+
     g.setFont (capsFont (10.0f));
 
     if (s.freeze)
@@ -539,11 +554,95 @@ void EchoDisplay::paintRepeats (Graphics& g, Rectangle<float> area, const ebx::S
         g.drawText (String::fromUTF8 ("FREEZE  ∞"), plot.removeFromTop (14.0f).withTrimmedRight (6.0f), Justification::centredRight, false);
         g.fillRect (x0, area.getBottom() - 4.0f, x1 - x0, 2.0f);
     }
-    else if (s.feedback > 1.0f)
+    else if (s.feedback > 1.0f && ! s.pattern)
     {
         g.setColour (warm);
         g.drawText ("SELF-OSC", plot.removeFromTop (14.0f).withTrimmedRight (6.0f), Justification::centredRight, false);
     }
+}
+
+//==============================================================================
+int EchoDisplay::stepAt (Point<float> p) const
+{
+    if (! repeatsPlot.contains (p) || plotTimeMs <= 0.0f)
+        return -1;
+
+    const auto ms = (p.x - plotLeft) / plotWidth * plotSpanMs;
+    const auto k = roundToInt (ms / plotTimeMs) - 1;
+    return k >= 0 && k < ebx::kPatternSteps ? k : -1;
+}
+
+void EchoDisplay::setParameter (const String& id, float value)
+{
+    if (auto* p = processor.apvts.getParameter (id))
+    {
+        p->beginChangeGesture();
+        p->setValueNotifyingHost (p->convertTo0to1 (value));
+        p->endChangeGesture();
+    }
+}
+
+void EchoDisplay::mouseMove (const MouseEvent& e)
+{
+    setMouseCursor (stepAt (e.position) >= 0 ? MouseCursor::UpDownResizeCursor : MouseCursor::NormalCursor);
+}
+
+void EchoDisplay::mouseDown (const MouseEvent& e)
+{
+    dragStep = stepAt (e.position);
+    dragged = false;
+    justStarted = false;
+
+    if (dragStep < 0 || processor.readSettings().pattern)
+        return;
+
+    // The first touch: the pattern starts as what was heard, each repeat on
+    // the side it was loudest.
+    auto s = processor.readSettings();
+    const auto repeats = ebx::predictRepeats (s, s.timeMs, (float) ebx::kPatternSteps * s.timeMs + 1.0f);
+
+    for (int k = 0; k < ebx::kPatternSteps; ++k)
+    {
+        const auto l = k < (int) repeats.size() ? repeats[(size_t) k].level[0] : 0.0f;
+        const auto r = k < (int) repeats.size() ? repeats[(size_t) k].level[1] : 0.0f;
+        setParameter ("step" + String (k + 1), 100.0f * jlimit (0.0f, 1.0f, jmax (l, r)));
+        setParameter ("side" + String (k + 1), l > r * 1.25f ? 0.0f : (r > l * 1.25f ? 2.0f : 1.0f));
+    }
+
+    setParameter ("pattern", 1.0f);
+    justStarted = true;     // this click only starts the pattern; it moves no side
+}
+
+void EchoDisplay::mouseDrag (const MouseEvent& e)
+{
+    if (dragStep < 0 || (! dragged && e.getDistanceFromDragStart() < 3))
+        return;
+
+    dragged = true;
+
+    // As high as it is drawn, on the same scale as the drawing.
+    const auto h = jlimit (0.0f, 1.0f, std::abs (e.position.y - plotMid) / plotHalf);
+    const auto level = h < 0.02f ? 0.0f : Decibels::decibelsToGain ((h - 1.0f) * -kFloorDb) / jmax (1.0e-4f, plotHeard);
+    setParameter ("step" + String (dragStep + 1), 100.0f * jlimit (0.0f, 1.0f, level));
+}
+
+void EchoDisplay::mouseUp (const MouseEvent&)
+{
+    // A click without a drag sends it round the sides: both, right, left.
+    if (dragStep >= 0 && ! dragged && ! justStarted)
+    {
+        const auto id = "side" + String (dragStep + 1);
+        const auto side = roundToInt (processor.apvts.getRawParameterValue (id)->load());
+        setParameter (id, (float) ((side + 1) % 3));
+    }
+
+    dragStep = -1;
+}
+
+void EchoDisplay::mouseDoubleClick (const MouseEvent& e)
+{
+    if (repeatsPlot.contains (e.position))
+        setParameter ("pattern", 0.0f);
 }
 
 void EchoDisplay::paintTrace (Graphics& g, Rectangle<float> area, const ebx::Settings& s)

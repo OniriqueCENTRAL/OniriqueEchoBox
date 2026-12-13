@@ -49,7 +49,23 @@ struct Director final : juce::Timer
 
         const auto browsing = preset == "--browser";
 
-        if (preset.isNotEmpty() && ! browsing)
+        if (preset == "--pattern")
+        {
+            // A hand-drawn pattern: loud, soft on the left, louder on the right, ...
+            const float levels[] = { 80, 25, 60, 15, 70, 0, 40, 0, 20, 10 };
+            const float sides[] = { 1, 0, 2, 0, 2, 1, 0, 1, 2, 1 };
+            auto set = [&] (const juce::String& id, float v)
+            { auto* p = processor->apvts.getParameter (id); p->setValueNotifyingHost (p->convertTo0to1 (v)); };
+
+            set ("pattern", 1.0f);
+
+            for (int k = 0; k < 10; ++k)
+            {
+                set ("step" + juce::String (k + 1), levels[k]);
+                set ("side" + juce::String (k + 1), sides[k]);
+            }
+        }
+        else if (preset.isNotEmpty() && ! browsing)
             processor->loadPreset (preset);
 
         signal = makePlucks (8.0);

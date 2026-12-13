@@ -23,6 +23,9 @@ constexpr float kMaxTimeMs = 2000.0f;
 constexpr float kMaxLineSeconds = 10.0f;
 
 constexpr float kMaxFeedback = 1.1f;
+
+/** The pattern: the first repeats, each drawn by hand, as many as the screen shows. */
+constexpr int kPatternSteps = 10;
 constexpr float kMaxPitch = 12.0f;
 
 /** The heads, as a choice: index + 1 is the mask, head 1 being bit 0. The
@@ -93,6 +96,14 @@ struct Settings
     float outDb = 0.0f;
     bool bypass = false;
     Eq eqIn, eqOut;
+
+    // The pattern: instead of feeding back, each repeat is its own head, as
+    // loud as it is drawn and on its own side. Feedback, heads and ping-pong
+    // then count for nothing; the character still colours each repeat as if
+    // it had gone round the loop that many times.
+    bool pattern = false;
+    std::array<float, kPatternSteps> stepLevel {};  // 0 .. 1, each repeat's gain
+    std::array<int, kPatternSteps> stepSide {};     // -1 left, 0 both, +1 right
 };
 
 //==============================================================================
@@ -266,6 +277,9 @@ private:
         float lp1 = 0.0f, lp2 = 0.0f, hp = 0.0f;
         float looped = 0.0f;                // what went back on the line last time
         PitchShifter shifter;
+
+        struct Tap { float lp1 = 0.0f, lp2 = 0.0f, hp = 0.0f; PitchShifter shifter; };
+        std::array<Tap, kPatternSteps> taps; // the pattern's heads, each with the passes it stands for
     };
 
     std::array<Channel, kMaxChannels> channels;
@@ -279,6 +293,10 @@ private:
     float outGain = 1.0f, dryAmount = 1.0f, wetAmount = 0.0f, feedbackSmoothed = 0.0f, delayOutGain = 1.0f;
     float spaceSmoothed = 0.0f, pingSmoothed = 0.0f;
     bool spaceIdle = true;
+
+    float patternAmount = 0.0f;             // 0 the loop, 1 the pattern, crossfaded between
+    struct StepGain { float left = 0.0f, right = 0.0f, cross = 0.0f; };   // cross 1: both lines summed, for one side
+    std::array<StepGain, kPatternSteps> stepGains {};
 
     onirique::Biquad eqInFilters[Eq::kBands], eqOutFilters[Eq::kBands];
     bool eqInOn[Eq::kBands] {}, eqOutOn[Eq::kBands] {};

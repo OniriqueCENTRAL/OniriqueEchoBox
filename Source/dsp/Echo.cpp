@@ -22,6 +22,15 @@ namespace
 
     int highestHead (int mask) noexcept { return (mask & 4) != 0 ? 3 : ((mask & 2) != 0 ? 2 : 1); }
 
+    /** A pattern step's gains: left, right, and how much of both lines it
+        takes (a repeat put on one side takes the two, as a ping-pong does). */
+    std::array<float, 3> stepTarget (const Settings& s, int k) noexcept
+    {
+        const auto level = clamp01 (s.stepLevel[(size_t) k]);
+        const auto side = s.stepSide[(size_t) k];
+        return { side > 0 ? 0.0f : level, side < 0 ? 0.0f : level, side != 0 ? 1.0f : 0.0f };
+    }
+
     /** What is written on the line: digital is clean until it is about to
         go over, then it is held at the top; tape rounds everything off, the
         more so the harder it is driven. */
@@ -211,6 +220,9 @@ void Echo::prepare (double rate, int inputs, int outputs)
     {
         c.line.assign ((size_t) lineSize, 0.0f);
         c.shifter.prepare (sampleRate);
+
+        for (auto& t : c.taps)
+            t.shifter.prepare (sampleRate);
     }
 
     space.prepare (sampleRate);
@@ -232,6 +244,12 @@ void Echo::reset()
         c.lp1 = c.lp2 = c.hp = 0.0f;
         c.looped = 0.0f;
         c.shifter.reset();
+
+        for (auto& t : c.taps)
+        {
+            t.lp1 = t.lp2 = t.hp = 0.0f;
+            t.shifter.reset();
+        }
     }
 
     space.reset();
@@ -258,6 +276,14 @@ void Echo::reset()
     feedbackSmoothed = s.feedback;
     spaceSmoothed = s.space;
     pingSmoothed = s.pingPong;
+    patternAmount = s.pattern ? 1.0f : 0.0f;
+
+    for (int k = 0; k < kPatternSteps; ++k)
+    {
+        const auto t = stepTarget (s, k);
+        stepGains[(size_t) k] = { t[0], t[1], t[2] };
+    }
+
     for (auto* rotor : { &wow, &flutter, &sweep })
     {
         rotor->s = 0.0f;
@@ -364,6 +390,24 @@ void Echo::process (const float* const* in, float* const* out, int numSamples) n
     const auto ratio = std::pow (2.0f, std::clamp (s.pitch, -kMaxPitch, kMaxPitch) / 12.0f);
     const auto hiss = (s.freeze ? 0.0f : 1.0f) * analog * analog * 0.00018f;
 
+    // The pattern's heads: head k stands for k trips round the loop, so its
+    // filters are k passes' worth (the cutoff of k cascaded passes) and its
+    // pitch k steps away.
+    float tapLp[kPatternSteps], tapHp[kPatternSteps], tapRatio[kPatternSteps];
+
+    for (int k = 0; k < kPatternSteps; ++k)
+    {
+        const auto n = (float) (k + 1);
+        const auto lpHz = lowpassHz * std::sqrt (std::pow (2.0f, 0.5f / n) - 1.0f) / std::sqrt (std::sqrt (2.0f) - 1.0f);
+        const auto hpHz = loopHighpassHz (s) / std::sqrt (std::pow (2.0f, 1.0f / n) - 1.0f);
+        tapLp[k] = cutoffCoefficient (std::min (lpHz, openLowpassHz (sr)), sampleRate);
+        tapHp[k] = cutoffCoefficient (std::min (hpHz, openLowpassHz (sr)), sampleRate);
+        tapRatio[k] = std::pow (2.0f, std::clamp (std::clamp (s.pitch, -kMaxPitch, kMaxPitch) * n, -48.0f, 48.0f) / 12.0f);
+    }
+
+    const auto wantedPattern = s.pattern ? 1.0f : 0.0f;
+    const auto lineSamples = (double) (kMaxLineSeconds * sampleRate);
+
     // The unsteadiness, in samples: the slow wow and quick flutter of tape,
     // and the even sweep of a digital modulation, the two sides opposed.
     const auto w = std::pow (std::clamp (s.wobble, 0.0f, 1.0f), 1.5f);
@@ -423,6 +467,7 @@ void Echo::process (const float* const* in, float* const* out, int numSamples) n
         feedbackSmoothed += (wantedFeedback - feedbackSmoothed) * quick;
         spaceSmoothed += (s.space - spaceSmoothed) * quick;
         pingSmoothed += (s.pingPong - pingSmoothed) * quick;
+        patternAmount += (wantedPattern - patternAmount) * slow;
 
         // The tape's unsteadiness.
         wow.step();
@@ -441,8 +486,8 @@ void Echo::process (const float* const* in, float* const* out, int numSamples) n
 
         // What the heads hear, run through the loop: the pitch, and the
         // filters of the tape.
-        float wet[kMaxChannels] = {}, back[kMaxChannels] = {};
-        const auto loopLength = std::max (2.0, std::round (glidedSamples * top));
+        float wet[kMaxChannels] = {}, back[kMaxChannels] = {}, unsteadyOf[kMaxChannels] = {};
+        const auto loopLength = std::max (2.0, std::round (std::min (glidedSamples * (s.pattern ? kPatternSteps : top), lineSamples)));
 
         for (int c = 0; c < sides; ++c)
         {
@@ -452,6 +497,7 @@ void Echo::process (const float* const* in, float* const* out, int numSamples) n
             const auto flutterC = c == 0 ? flutter.s : flutter.ahead (aheadSin, aheadCos);
             const auto unsteady = wowDepth * wowC + flutterDepth * flutterC + driftDepth * drift
                                   + sweepDepth * (c == 0 ? sweep.s : -sweep.s);
+            unsteadyOf[c] = unsteady;
 
             float z = 0.0f, was = 0.0f;
 
@@ -490,7 +536,72 @@ void Echo::process (const float* const* in, float* const* out, int numSamples) n
             z -= ch.hp;
 
             wet[c] = z * heard;
-            back[c] = z * perHead * feedbackSmoothed;
+            back[c] = z * perHead * feedbackSmoothed * (1.0f - patternAmount);
+        }
+
+        // The pattern: one head for each repeat drawn, nothing fed back.
+        if (patternAmount > 0.0005f || s.pattern)
+        {
+            float patterned[kMaxChannels] = {};
+
+            for (int k = 0; k < kPatternSteps; ++k)
+            {
+                auto& gain = stepGains[(size_t) k];
+                const auto t = stepTarget (s, k);
+                gain.left += (t[0] - gain.left) * quick;
+                gain.right += (t[1] - gain.right) * quick;
+                gain.cross += (t[2] - gain.cross) * quick;
+
+                const auto n = (double) (k + 1);
+
+                // shortcut: a silent step's filters are left where they were; a click is possible when it comes back, inaudible so far.
+                if (gain.left + gain.right < 1.0e-5f || glidedSamples * n > lineSamples)
+                    continue;
+
+                float x[kMaxChannels] = {};
+
+                for (int c = 0; c < sides; ++c)
+                {
+                    auto& tap = channels[(size_t) c].taps[(size_t) k];
+                    auto v = readLine (c, glidedSamples * n + unsteadyOf[c]);
+
+                    if (fading)
+                        v = v * fadeIn + readLine (c, fadingFrom * n + unsteadyOf[c]) * fadeOut;
+
+                    if (pitchAmount > 0.0005f)
+                        v += (tap.shifter.process (v, tapRatio[k]) - v) * pitchAmount;
+                    else
+                        tap.shifter.feed (v);
+
+                    if (filtered)
+                    {
+                        tap.lp1 += (v - tap.lp1) * tapLp[k];
+                        tap.lp2 += (tap.lp1 - tap.lp2) * tapLp[k];
+                        v = tap.lp2;
+                    }
+                    else
+                    {
+                        tap.lp1 = tap.lp2 = v;
+                    }
+
+                    tap.hp += (v - tap.hp) * tapHp[k];
+                    x[c] = v - tap.hp;
+                }
+
+                if (sides > 1)
+                {
+                    const auto both = 0.5f * (x[0] + x[1]);
+                    patterned[0] += gain.left * (x[0] + (both - x[0]) * gain.cross);
+                    patterned[1] += gain.right * (x[1] + (both - x[1]) * gain.cross);
+                }
+                else
+                {
+                    patterned[0] += std::max (gain.left, gain.right) * x[0];
+                }
+            }
+
+            for (int c = 0; c < sides; ++c)
+                wet[c] += (patterned[c] - wet[c]) * patternAmount;
         }
 
         // Onto the line: what came in and what came back, each side its own
@@ -600,6 +711,19 @@ std::vector<Repeat> predictRepeats (const Settings& s, float timeMs, float spanM
 
     if (steps < 1)
         return repeats;
+
+    // Drawn by hand: each repeat is what it was set to, k trips' worth of pitch.
+    if (s.pattern)
+    {
+        for (int k = 0; k < std::min (steps, kPatternSteps); ++k)
+        {
+            const auto t = stepTarget (s, k);
+            const auto n = (float) (k + 1);
+            repeats.push_back ({ timeMs * n, { t[0], t[1] }, { n, n } });
+        }
+
+        return repeats;
+    }
 
     const auto p = s.pingPong;
     const auto perHead = s.freeze ? 1.0f / (float) countHeads (mask) : feedbackPerHead (s);
