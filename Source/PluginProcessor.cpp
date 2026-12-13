@@ -144,6 +144,9 @@ namespace
         number ("pitch", "Pitch", { -ebx::kMaxPitch, ebx::kMaxPitch, 1.0f }, defaults.pitch, semitones());
         number ("wobble", "Wobble", hundred, defaults.wobble * 100.0f, percent());
         number ("pingpong", "Ping-Pong", hundred, defaults.pingPong * 100.0f, percent());
+        // On by default so that what was saved before it came keeps its ping-pong;
+        // it shows as off while the amount is at 0.
+        layout.add (std::make_unique<AudioParameterBool> (ParameterID { "pingon", 1 }, "Ping-Pong On", true));
         number ("space", "Space", hundred, defaults.space * 100.0f, percent());
 
         // The EQ, IN (what goes onto the tape) and OUT (the repeats), as on ONIRIQUE VERB.
@@ -323,6 +326,7 @@ struct EchoBoxProcessor::Raw
                 eq[side][k] = get (ebx::kEqIds[side][k]);
 
         pattern = get ("pattern");
+        pingOn = get ("pingon");
 
         for (int k = 0; k < ebx::kPatternSteps; ++k)
         {
@@ -334,7 +338,7 @@ struct EchoBoxProcessor::Raw
     std::atomic<float> *time, *sync, *division, *feedback, *mix, *delayOut, *heads, *character, *tone, *pitch,
                        *wobble, *pingPong, *space, *freeze, *out, *bypass;
     std::atomic<float>* eq[2][ebx::Eq::kValues];
-    std::atomic<float> *pattern, *stepLevel[ebx::kPatternSteps], *stepSide[ebx::kPatternSteps];
+    std::atomic<float> *pattern, *pingOn, *stepLevel[ebx::kPatternSteps], *stepSide[ebx::kPatternSteps];
 };
 
 //==============================================================================
@@ -391,7 +395,7 @@ ebx::Settings EchoBoxProcessor::readSettings() const noexcept
     s.tone = r.tone->load() * 0.01f;
     s.pitch = (float) roundToInt (r.pitch->load());
     s.wobble = r.wobble->load() * 0.01f;
-    s.pingPong = r.pingPong->load() * 0.01f;
+    s.pingPong = r.pingOn->load() > 0.5f ? r.pingPong->load() * 0.01f : 0.0f;
     s.space = r.space->load() * 0.01f;
     s.freeze = r.freeze->load() > 0.5f;
     s.outDb = r.out->load();
@@ -725,7 +729,7 @@ int EchoBoxProcessor::typesOf (const ValueTree& snapshot) const
 
     // What makes a pattern: more than one head, repeats that cross over,
     // or a time on the beat.
-    if (ebx::countHeads (ebx::headMask (roundToInt (value ("heads")))) > 1 || value ("pingpong") >= 50.0f || value ("sync") > 0.5f
+    if (ebx::countHeads (ebx::headMask (roundToInt (value ("heads")))) > 1 || (value ("pingpong") >= 50.0f && value ("pingon") > 0.5f) || value ("sync") > 0.5f
         || value ("pattern") > 0.5f)
         types |= rhythmic;
 

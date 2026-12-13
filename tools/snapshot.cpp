@@ -59,6 +59,8 @@ struct Director final : juce::Timer
 
             set ("pattern", 1.0f);
 
+            set ("pingpong", 100.0f);
+
             for (int k = 0; k < 10; ++k)
             {
                 set ("step" + juce::String (k + 1), levels[k]);

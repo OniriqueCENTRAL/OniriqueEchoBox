@@ -23,7 +23,8 @@ namespace onirique
     Under them, what has just gone in and come out, scrolling.
 
     The repeats can be drawn by hand: drag one up or down for how loud it
-    is, click it to send it left, both sides or right. The first touch turns
+    is; with ping-pong on, dragged above the line it goes left, below it
+    right, and a click puts it back on both sides. The first touch turns
     the echo into that pattern, starting from what it was; a double-click
     gives it back to the feedback. */
 class EchoDisplay final : public Component

@@ -359,6 +359,7 @@ int main()
         auto s = clean();
         s.character = 0.0f;     // pure digital: what comes back is what went in
         s.pattern = true;
+        s.pingPong = 1.0f;      // the sides as set, all the way
         s.stepLevel = { 0.8f, 0.3f, 0.6f };
         s.stepSide = { 0, -1, 1 };
         std::vector<float> click (4800, 0.0f);
@@ -373,6 +374,12 @@ int main()
 
         const auto drawn = ebx::predictRepeats (s, 100.0f, 1000.0f);
         check (drawn.size() == 10 && drawn[1].level[0] == 0.3f && drawn[1].level[1] == 0.0f, "pattern: drawn as set");
+
+        s.pingPong = 0.0f;
+        const auto centred = play (s, click, (size_t) (kSr * 0.6));
+        const auto peak = [&] (int side, int k) { return peakBetween (centred[(size_t) side], 10 + 4800 * (size_t) k - 200, 10 + 4800 * (size_t) k + 200); };
+        check (std::abs (peak (0, 2) - 0.3f) < 0.05f && std::abs (peak (1, 2) - 0.3f) < 0.05f,
+               "pattern without ping-pong: every repeat on both sides, only its level");
     }
 
     // The drawing agrees with the sound.

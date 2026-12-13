@@ -168,6 +168,31 @@ EchoBoxEditor::EchoBoxEditor (EchoBoxProcessor& p)
     buttonAttachments.push_back (std::make_unique<ButtonAttachment> (state, "freeze", freezeButton));
     buttonAttachments.push_back (std::make_unique<ButtonAttachment> (state, "bypass", bypassButton));
 
+    // Ping-pong on or off; its amount stays on the dial. Lit only when it is
+    // heard, so turning it on with the dial at 0 brings the dial all the way.
+    pingButton.onClick = [this]
+    {
+        auto set = [this] (const char* id, float value)
+        {
+            auto* p = processor.apvts.getParameter (id);
+            p->beginChangeGesture();
+            p->setValueNotifyingHost (p->convertTo0to1 (value));
+            p->endChangeGesture();
+        };
+
+        if (processor.readSettings().pingPong > 0.0f)
+        {
+            set ("pingon", 0.0f);
+            return;
+        }
+
+        set ("pingon", 1.0f);
+
+        if (pingPong.slider.getValue() <= 0.0)
+            set ("pingpong", 100.0f);
+    };
+    addAndMakeVisible (pingButton);
+
     // The three heads, each switched on and off by itself; one is always on.
     headsAttachment = std::make_unique<ParameterAttachment> (*state.getParameter ("heads"), [this] (float value)
     {
@@ -221,7 +246,8 @@ EchoBoxEditor::EchoBoxEditor (EchoBoxProcessor& p)
     describe ({ &tone }, "Tone : la couleur des répétitions. À gauche, de plus en plus sombres à chaque passage ; à droite, plus brillantes et plus fines.");
     describe ({ &pitch }, "Pitch : chaque répétition monte ou descend de ce nombre de demi-tons, à la façon des pitch shifters numériques des années 80 : +12 grimpe d'octave en octave, -5 tombe en cascade.");
     describe ({ &wobble }, "Wobble : l'instabilité du temps. Côté bande, le pleurage lent et le scintillement rapide d'un moteur fatigué ; côté numérique, une modulation régulière et nette, gauche et droite opposées, comme un chorus.");
-    describe ({ &pingPong }, "Ping-Pong : à 0, chaque côté a ses propres échos ; à 100, ils passent d'un côté à l'autre, gauche, droite, gauche...");
+    describe ({ &pingButton }, "Ping-Pong : allume ou coupe le ping-pong. Allumé, en mode motif, glisse une répétition vers le haut pour l'envoyer à gauche, vers le bas pour la droite, et clique pour la remettre des deux côtés.");
+    describe ({ &pingPong }, "Ping-Pong, la dose : à 0, chaque côté a ses propres échos ; à 100, ils passent d'un côté à l'autre, gauche, droite, gauche...");
     describe ({ &space }, "Space : la réverbe dans laquelle tombent les répétitions. Côté bande, elle prend le son d'un ressort.");
     describe ({ &output }, "Out : le niveau de tout ce qui sort.");
     hoverTip.setInterceptsMouseClicks (false, false);
@@ -379,7 +405,9 @@ void EchoBoxEditor::timerCallback()
     // of repeats that are not fed back.
     // and, while the repeats are drawn by hand, the feedback, the heads and the crossing.
     const auto drawn = processor.apvts.getRawParameterValue ("pattern")->load() > 0.5f;
-    pingPong.setAlpha (feedback.slider.getValue() > 0.0 && ! drawn ? 1.0f : 0.4f);
+    const auto pinging = processor.readSettings().pingPong > 0.0f;
+    pingButton.setToggleState (pinging, dontSendNotification);
+    pingPong.setAlpha (pinging && (drawn || feedback.slider.getValue() > 0.0) ? 1.0f : 0.4f);
     feedback.setAlpha (drawn ? 0.4f : 1.0f);
 
     for (auto& button : headButtons)
@@ -640,8 +668,9 @@ void EchoBoxEditor::resized()
     tone.setBounds (cell (2, 0, 0));
     pitch.setBounds (cell (2, 0, 1));
     wobble.setBounds (cell (2, 0, 2));
-    pingPong.setBounds (cell (2, 1, 0.5f));
-    space.setBounds (cell (2, 1, 1.5f));
+    pingButton.setBounds (button (cell (2, 1, 0), 104));
+    pingPong.setBounds (cell (2, 1, 1));
+    space.setBounds (cell (2, 1, 2));
 }
 
 } // namespace onirique

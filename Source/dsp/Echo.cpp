@@ -23,12 +23,14 @@ namespace
     int highestHead (int mask) noexcept { return (mask & 4) != 0 ? 3 : ((mask & 2) != 0 ? 2 : 1); }
 
     /** A pattern step's gains: left, right, and how much of both lines it
-        takes (a repeat put on one side takes the two, as a ping-pong does). */
+        takes (a repeat put on one side takes the two, as a ping-pong does).
+        The ping-pong says how far to its side it goes: at 0, sides count for nothing. */
     std::array<float, 3> stepTarget (const Settings& s, int k) noexcept
     {
         const auto level = clamp01 (s.stepLevel[(size_t) k]);
         const auto side = s.stepSide[(size_t) k];
-        return { side > 0 ? 0.0f : level, side < 0 ? 0.0f : level, side != 0 ? 1.0f : 0.0f };
+        const auto w = side != 0 ? clamp01 (s.pingPong) : 0.0f;
+        return { side > 0 ? level * (1.0f - w) : level, side < 0 ? level * (1.0f - w) : level, w };
     }
 
     /** What is written on the line: digital is clean until it is about to
@@ -626,7 +628,7 @@ void Echo::process (const float* const* in, float* const* out, int numSamples) n
             fed[c] = x;
         }
 
-        const auto p = sides > 1 ? pingSmoothed : 0.0f;
+        const auto p = sides > 1 ? pingSmoothed * (1.0f - patternAmount) : 0.0f;   // the pattern places its own sides
         const auto both = sides > 1 ? 0.5f * (fed[0] + fed[1]) : fed[0];
 
         for (int c = 0; c < sides; ++c)

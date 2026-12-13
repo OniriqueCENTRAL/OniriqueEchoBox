@@ -111,7 +111,7 @@ private:
     // The echo: how far apart, how many times, how much of it; on which
     // heads, on the beat or not, and held for good.
     Knob time { "TIME" }, feedback { "FEEDBACK" }, mix { "MIX" }, delayOut { "DELAY OUT" };
-    TextButton syncButton { "SYNC" }, freezeButton { "FREEZE" };
+    TextButton syncButton { "SYNC" }, freezeButton { "FREEZE" }, pingButton { "PING-PONG" };
     TextButton headButtons[ebx::kNumHeads];
     std::unique_ptr<ParameterAttachment> headsAttachment;
     int synced = -1;
@@ -121,7 +121,7 @@ private:
     float shownCharacter = -1.0f;
 
     // The colour of the repeats.
-    Knob tone { "TONE" }, pitch { "PITCH" }, wobble { "WOBBLE" }, pingPong { "PING-PONG" }, space { "SPACE" };
+    Knob tone { "TONE" }, pitch { "PITCH" }, wobble { "WOBBLE" }, pingPong { "AMOUNT" }, space { "SPACE" };
 
     // The foot.
     ValueField output { "OUT" };

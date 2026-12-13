@@ -539,8 +539,9 @@ void EchoDisplay::paintRepeats (Graphics& g, Rectangle<float> area, const ebx::S
     // What is not plain to see from the marks alone.
     g.setFont (capsFont (8.5f));
     g.setColour (s.pattern ? colour : haze.withAlpha (0.7f));
-    g.drawText (s.pattern ? String::fromUTF8 ("PATTERN  ·  DRAG: LEVEL  ·  CLICK: L / C / R  ·  DOUBLE-CLICK: RESET")
-                          : String ("DRAG A REPEAT TO SHAPE IT"),
+    g.drawText (! s.pattern ? String ("DRAG A REPEAT TO SHAPE IT")
+                : s.pingPong > 0.0f ? String::fromUTF8 ("PATTERN  ·  DRAG UP: LEFT  ·  DOWN: RIGHT  ·  CLICK: BOTH  ·  DOUBLE-CLICK: RESET")
+                                    : String::fromUTF8 ("PATTERN  ·  DRAG: LEVEL  ·  DOUBLE-CLICK: RESET"),
                 plot.withTrimmedLeft (40.0f).removeFromTop (12.0f), Justification::centredLeft, false);
 
     g.setFont (capsFont (10.0f));
@@ -624,17 +625,17 @@ void EchoDisplay::mouseDrag (const MouseEvent& e)
     const auto h = jlimit (0.0f, 1.0f, std::abs (e.position.y - plotMid) / plotHalf);
     const auto level = h < 0.02f ? 0.0f : Decibels::decibelsToGain ((h - 1.0f) * -kFloorDb) / jmax (1.0e-4f, plotHeard);
     setParameter ("step" + String (dragStep + 1), 100.0f * jlimit (0.0f, 1.0f, level));
+
+    // With ping-pong, the half it is dragged into is its side: left above, right below.
+    if (processor.readSettings().pingPong > 0.0f)
+        setParameter ("side" + String (dragStep + 1), e.position.y < plotMid ? 0.0f : 2.0f);
 }
 
 void EchoDisplay::mouseUp (const MouseEvent&)
 {
-    // A click without a drag sends it round the sides: both, right, left.
-    if (dragStep >= 0 && ! dragged && ! justStarted)
-    {
-        const auto id = "side" + String (dragStep + 1);
-        const auto side = roundToInt (processor.apvts.getRawParameterValue (id)->load());
-        setParameter (id, (float) ((side + 1) % 3));
-    }
+    // With ping-pong, a click without a drag puts it back on both sides.
+    if (dragStep >= 0 && ! dragged && ! justStarted && processor.readSettings().pingPong > 0.0f)
+        setParameter ("side" + String (dragStep + 1), 1.0f);
 
     dragStep = -1;
 }
