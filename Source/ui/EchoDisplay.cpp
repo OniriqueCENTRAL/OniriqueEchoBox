@@ -22,9 +22,6 @@ using namespace theme;
 
 namespace
 {
-    const Colour electric { 0xff5fd2ff };
-    const Colour warm { 0xffff6a45 };
-
     constexpr float kFloorDb = -48.0f;
 
     float heightOf (float level) noexcept
@@ -43,49 +40,39 @@ namespace
 
     String timeText (float ms)
     {
-        return ms >= 1000.0f ? String (ms / 1000.0f, 2) + " s" : String (roundToInt (ms)) + " ms";
+        return ms >= 1000.0f ? String (ms / 1000.0f, 2) + "s" : String (roundToInt (ms)) + "ms";
     }
 
     /** Reels of tape: a hub, three spokes, and the tape wound round them. */
     void drawReel (Graphics& g, Point<float> centre, float radius, float wound, float angle, Colour colour, float alpha)
     {
-        g.setColour (Colour (0xff120607).withAlpha (alpha));
-        g.fillEllipse (Rectangle<float> (radius * 2.0f, radius * 2.0f).withCentre (centre));
+        const auto disc = [centre] (float r) { return Rectangle<float> (r * 2.0f, r * 2.0f).withCentre (centre); };
 
-        // The tape on it, a dark brown ring that grows and shrinks.
-        const auto tape = radius * (0.45f + 0.5f * wound);
-        g.setColour (onirique::look::tint (0xff3a1a14).withAlpha (alpha));
-        g.fillEllipse (Rectangle<float> (tape * 2.0f, tape * 2.0f).withCentre (centre));
+        g.setColour (onirique::look::tint (0xff1c0d10).withAlpha (alpha));
+        g.fillEllipse (disc (radius));
 
-        g.setColour (colour.withAlpha (0.55f * alpha));
-        g.drawEllipse (Rectangle<float> (radius * 2.0f, radius * 2.0f).withCentre (centre), 1.4f);
+        // The tape on it, a ring that grows and shrinks.
+        g.setColour (sobre::dataDeep().withAlpha (alpha));
+        g.fillEllipse (disc (radius * (0.42f + 0.4f * wound)));
+
+        g.setColour (colour.withAlpha (alpha));
+        g.drawEllipse (disc (radius), 1.6f);
 
         for (int k = 0; k < 3; ++k)
         {
             const auto a = angle + (float) k * MathConstants<float>::twoPi / 3.0f;
-            const Point<float> tip (centre.x + radius * 0.92f * std::sin (a), centre.y - radius * 0.92f * std::cos (a));
-            g.setColour (colour.withAlpha (0.6f * alpha));
-            g.drawLine ({ centre, tip }, 2.0f);
+            const Point<float> way (std::sin (a), -std::cos (a));
+            g.drawLine ({ centre + way * (radius * 0.24f), centre + way * (radius * 0.94f) }, 1.8f);
         }
 
-        g.setColour (colour.withAlpha (0.9f * alpha));
-        g.fillEllipse (Rectangle<float> (radius * 0.36f, radius * 0.36f).withCentre (centre));
-        g.setColour (Colour (0xff120607).withAlpha (alpha));
-        g.fillEllipse (Rectangle<float> (radius * 0.14f, radius * 0.14f).withCentre (centre));
+        g.fillEllipse (disc (radius * 0.2f));
     }
 }
 
 Colour EchoDisplay::characterColour (float c)
 {
-    return c < 0.5f ? electric.interpolatedWith (bone, c * 2.0f) : bone.interpolatedWith (warm, (c - 0.5f) * 2.0f);
-}
-
-String EchoDisplay::zoneName (float c)
-{
-    if (c < 0.3f) return "PURE DIGITAL";
-    if (c < 0.6f) return "DIGITAL";
-    if (c < 0.86f) return "TAPE";
-    return "WORN TAPE";
+    // White when digital, the colour of the interface as it nears the tape.
+    return sobre::ink.interpolatedWith (sobre::data(), smoothstep (0.15f, 0.7f, c));
 }
 
 EchoDisplay::EchoDisplay (EchoBoxProcessor& p) : processor (p)
@@ -120,18 +107,7 @@ float EchoDisplay::lastHitAgeMs() const
 
 void EchoDisplay::paint (Graphics& g)
 {
-    const auto bounds = getLocalBounds().toFloat().reduced (0.5f);
-
-    // posé sur le fond, sans cadre
-
     const auto s = processor.readSettings();
-    auto inner = bounds.reduced (12.0f, 10.0f);
-
-    auto machine = inner.removeFromLeft (jlimit (190.0f, 260.0f, inner.getWidth() * 0.22f));
-    inner.removeFromLeft (12.0f);
-
-    auto trace = inner.removeFromBottom (jlimit (44.0f, 70.0f, inner.getHeight() * 0.24f));
-    inner.removeFromBottom (8.0f);
 
     // Time passes for the reels and the chip whether or not anything plays.
     const auto now = Time::getMillisecondCounterHiRes();
@@ -151,97 +127,47 @@ void EchoDisplay::paint (Graphics& g)
             scan = std::fmod (scan + dt * 1000.0f / heard, 1.0f);
     }
 
-    paintMachine (g, machine, s);
-    paintRepeats (g, inner, s);
-    paintTrace (g, trace, s);
+    if (s.bypass)
+        g.beginTransparencyLayer (0.35f);
+
+    paintMachine (g, s);
+    paintRepeats (g, Rectangle<float> (226.0f, 24.0f, (float) getWidth() - 246.0f, (float) getHeight() - 24.0f), s);
 
     if (s.bypass)
-    {
-        g.setColour (night.withAlpha (0.55f));
-        g.fillRoundedRectangle (bounds, 10.0f);
-        g.setColour (haze);
-        g.setFont (capsFont (13.0f));
-        g.drawText ("BYPASS", bounds, Justification::centred, false);
-    }
+        g.endTransparencyLayer();
 }
 
-void EchoDisplay::paintMachine (Graphics& g, Rectangle<float> area, const ebx::Settings& s)
+void EchoDisplay::paintMachine (Graphics& g, const ebx::Settings& s)
 {
     const auto colour = characterColour (s.character);
     const auto tapeAlpha = smoothstep (0.4f, 0.75f, s.character);
     const auto chipAlpha = 1.0f - smoothstep (0.25f, 0.6f, s.character);
 
-    g.setColour (Colour (0x40000000));
-    g.fillRoundedRectangle (area, 8.0f);
-
-    auto inner = area.reduced (12.0f, 10.0f);
-
-    // The time, as the machine shows it: a row of lit digits on a chip,
-    // a plain number on a deck.
-    auto readout = inner.removeFromTop (44.0f);
-    const auto synced = processor.apvts.getRawParameterValue ("sync")->load() > 0.5f;
-    const auto division = jlimit (0, ebx::kNumDivisions - 1, roundToInt (processor.apvts.getRawParameterValue ("division")->load()));
-    const auto top = synced ? String (ebx::kDivisionNames[division]) + String::fromUTF8 (" · ") + timeText (s.timeMs)
-                            : timeText (s.timeMs);
-
-    g.setFont (monoFont (24.0f).boldened());
-
-    if (chipAlpha > 0.0f)
-    {
-        g.setColour (colour.withAlpha (0.08f * chipAlpha));
-        // The unlit segments behind the lit ones, as on a real display.
-        String ghost;
-
-        for (auto ch : top)
-            ghost << (CharacterFunctions::isDigit (ch) ? juce_wchar ('8') : ch);
-
-        g.drawText (ghost, readout.withTrimmedBottom (14.0f), Justification::centredLeft, false);
-    }
-
-    g.setColour (colour);
-    g.drawText (top, readout.withTrimmedBottom (14.0f), Justification::centredLeft, false);
-
-    g.setFont (capsFont (9.0f));
-    g.setColour (haze);
-    g.drawText (synced ? "SYNC  " + String (processor.getBpm(), 1) + " BPM" : String ("HEAD 1"),
-                readout.removeFromBottom (12.0f), Justification::centredLeft, false);
-
-    auto zone = inner.removeFromBottom (34.0f);
-    inner.removeFromBottom (6.0f);
-    auto picture = inner;
-
-    // The tape deck: two reels, the tape between them, and the heads it runs past.
-    const auto mask = ebx::headMask (s.heads);
-    const auto pathY = picture.getBottom() - 14.0f;
-    const auto headsLeft = picture.getX() + picture.getWidth() * 0.22f, headsRight = picture.getRight() - picture.getWidth() * 0.22f;
+    // Midway down, whatever the height; the heads are buttons of the window,
+    // laid on the tape.
+    Graphics::ScopedSaveState state (g);
+    g.addTransform (AffineTransform::translation (0.0f, ((float) getHeight() - 310.0f) * 0.5f));
 
     if (tapeAlpha > 0.0f)
     {
-        const auto radius = jmin (picture.getHeight() * 0.36f, picture.getWidth() * 0.2f);
-        const Point<float> left (picture.getX() + radius + 4.0f, picture.getY() + radius + 2.0f);
-        const Point<float> right (picture.getRight() - radius - 4.0f, picture.getY() + radius + 2.0f);
-        const auto wound = 0.5f + 0.25f * std::sin ((float) Time::getMillisecondCounterHiRes() * 0.00005f);
-
-        drawReel (g, left, radius, wound, reelAngle, colour, tapeAlpha);
-        drawReel (g, right, radius, 1.0f - wound, reelAngle * 0.8f, colour, tapeAlpha);
-
         Path tape;
-        tape.startNewSubPath (left.x - radius * 0.7f, left.y + radius * 0.7f);
-        tape.lineTo (headsLeft - 8.0f, pathY);
-        tape.lineTo (headsRight + 8.0f, pathY);
-        tape.lineTo (right.x + radius * 0.7f, right.y + radius * 0.7f);
-        g.setColour (onirique::look::tint (0xff6b3a2a).withAlpha (tapeAlpha));
-        g.strokePath (tape, PathStrokeType (2.0f));
+        tape.startNewSubPath (31.0f, 124.0f);
+        tape.lineTo (52.0f, 222.0f);
+        tape.lineTo (168.0f, 222.0f);
+        tape.lineTo (189.0f, 124.0f);
+        g.setColour (onirique::look::tint (0xffc9404f).withAlpha (tapeAlpha));
+        g.strokePath (tape, PathStrokeType (1.8f, PathStrokeType::curved, PathStrokeType::rounded));
+
+        const auto wound = 0.5f + 0.25f * std::sin ((float) Time::getMillisecondCounterHiRes() * 0.00005f);
+        drawReel (g, { 66.0f, 116.0f }, 36.0f, wound, reelAngle, colour, tapeAlpha);
+        drawReel (g, { 154.0f, 116.0f }, 36.0f, 1.0f - wound, reelAngle * 0.8f, colour, tapeAlpha);
     }
 
     // The chip: cells of memory, written one after the other, round and round.
     if (chipAlpha > 0.0f)
     {
-        constexpr int columns = 12, rows = 4;
-        auto grid = picture.withTrimmedBottom (26.0f).reduced (4.0f, 4.0f);
-        const auto cell = jmin (grid.getWidth() / columns, grid.getHeight() / rows);
-        grid = grid.withSizeKeepingCentre (cell * columns, cell * rows);
-
+        constexpr int columns = 10, rows = 6;
+        constexpr float cell = 15.0f;
         const auto lit = (int) (scan * columns * rows);
 
         for (int r = 0; r < rows; ++r)
@@ -250,114 +176,59 @@ void EchoDisplay::paintMachine (Graphics& g, Rectangle<float> area, const ebx::S
             {
                 const auto index = r * columns + k;
                 const auto since = (lit - index + columns * rows) % (columns * rows);
-                const auto strength = s.freeze ? 0.55f : jmax (0.08f, 1.0f - (float) since / 10.0f);
+                const auto strength = s.freeze ? 0.55f : jmax (0.1f, 1.0f - (float) since / 10.0f);
 
                 g.setColour (colour.withAlpha (strength * chipAlpha * 0.85f));
-                g.fillRect (Rectangle<float> (grid.getX() + (float) k * cell, grid.getY() + (float) r * cell, cell, cell).reduced (1.5f));
+                g.fillRoundedRectangle (Rectangle<float> (35.0f + (float) k * cell, 72.0f + (float) r * cell, cell, cell).reduced (1.5f), 2.0f);
             }
         }
     }
 
-    // The heads, or the taps: three marks, lit when they are read.
-    for (int head = 0; head < ebx::kNumHeads; ++head)
-    {
-        const auto on = (mask & (1 << head)) != 0;
-        const auto x = headsLeft + (headsRight - headsLeft) * (float) head / 2.0f;
-        const auto block = Rectangle<float> (14.0f, 10.0f).withCentre ({ x, pathY - 1.0f });
-
-        if (on)
-        {
-            g.setColour (colour.withAlpha (0.3f));
-            g.fillRoundedRectangle (block.expanded (3.0f), 4.0f);
-        }
-
-        g.setColour (on ? colour : onirique::look::tint (0xff3a2427));
-        g.fillRoundedRectangle (block, 2.5f);
-
-        g.setColour (on ? night : haze);
-        g.setFont (capsFont (8.0f));
-        g.drawText (String (head + 1), block, Justification::centred, false);
-    }
-
-    // Where the character stands, between its two ends.
-    g.setFont (capsFont (11.0f));
-    g.setColour (colour);
-    g.drawText (zoneName (s.character), zone.removeFromTop (16.0f), Justification::centred, false);
-
-    auto bar = zone.reduced (6.0f, 0.0f).withSizeKeepingCentre (zone.getWidth() - 12.0f, 4.0f).translated (0.0f, 4.0f);
-    ColourGradient journey (electric, bar.getX(), 0.0f, warm, bar.getRight(), 0.0f, false);
-    journey.addColour (0.5, bone);
-    g.setGradientFill (journey);
-    g.setOpacity (0.35f);
-    g.fillRoundedRectangle (bar, 2.0f);
-    g.setOpacity (1.0f);
-
-    const auto dot = Point<float> (bar.getX() + bar.getWidth() * s.character, bar.getCentreY());
-    g.setColour (colour.withAlpha (0.35f));
-    g.fillEllipse (Rectangle<float> (14.0f, 14.0f).withCentre (dot));
-    g.setColour (colour);
-    g.fillEllipse (Rectangle<float> (7.0f, 7.0f).withCentre (dot));
-
-    g.setFont (monoFont (8.5f));
-    g.setColour (haze);
-    g.drawText ("DIG", Rectangle<float> (bar.getX() - 6.0f, bar.getBottom() + 3.0f, 30.0f, 10.0f), Justification::centredLeft, false);
-    g.drawText ("TAPE", Rectangle<float> (bar.getRight() - 24.0f, bar.getBottom() + 3.0f, 30.0f, 10.0f), Justification::centredRight, false);
+    sobre::write (g, "Heads", 110.0f, 256.0f, sobre::text (12.0f), sobre::dim);
 }
 
 void EchoDisplay::paintRepeats (Graphics& g, Rectangle<float> area, const ebx::Settings& s)
 {
     const auto colour = characterColour (s.character);
+    const auto body = Colour (0xff6f676a).interpolatedWith (sobre::dataMid(), smoothstep (0.15f, 0.7f, s.character));
     const auto digital = ebx::digitalAmount (s.character), analog = ebx::analogAmount (s.character);
 
-    g.setColour (Colour (0x30000000));
-    g.fillRoundedRectangle (area, 8.0f);
-
-    // A band at the top for the pitch, the rest for the repeats.
-    auto plot = area.reduced (10.0f, 6.0f);
+    // A band at the top for the pitch, the times and a word at the foot, the
+    // rest for the repeats.
+    auto plot = area.withTrimmedBottom (50.0f);
     const auto pitched = std::abs (s.pitch) >= 1.0f;
-    auto pitchBand = pitched ? plot.removeFromTop (22.0f) : Rectangle<float>();
+    auto pitchBand = pitched ? plot.removeFromTop (28.0f) : Rectangle<float>();
 
     const auto mid = plot.getCentreY();
-    const auto halfHeight = plot.getHeight() * 0.5f - 4.0f;
-    const auto spanMs = jlimit (300.0f, 10000.0f, s.timeMs * 10.5f);
-    const auto left = plot.getX() + 26.0f, width = plot.getWidth() - 34.0f;
+    const auto halfHeight = plot.getHeight() * 0.5f - 8.0f;
+    const auto spanMs = jlimit (300.0f, 10000.0f, s.timeMs * 9.6f);
+    const auto left = plot.getX() + 34.0f, width = plot.getWidth() - 40.0f;
     auto xOf = [=] (float ms) { return left + width * ms / spanMs; };
 
     // The grid: one line for each multiple of the time, the axis between
     // the two sides.
-    g.setFont (monoFont (8.5f));
-    const auto labelEvery = jmax (1, (int) std::ceil (36.0f / jmax (1.0f, xOf (s.timeMs) - xOf (0.0f))));
+    const auto labelEvery = jmax (1, (int) std::ceil (50.0f / jmax (1.0f, xOf (s.timeMs) - xOf (0.0f))));
+    const auto timesAt = plot.getBottom() + 24.0f;
 
     for (int k = 1; s.timeMs * (float) k <= spanMs; ++k)
     {
         const auto x = xOf (s.timeMs * (float) k);
-        g.setColour (line);
-        g.fillRect (x, plot.getY(), 1.0f, plot.getHeight());
+        sobre::vline (g, x, plot.getY(), plot.getBottom(), sobre::grid);
 
-        if (k % labelEvery == 0)
-        {
-            g.setColour (haze.withAlpha (0.6f));
-            g.drawText (timeText (s.timeMs * (float) k), Rectangle<float> (x + 3.0f, plot.getBottom() - 11.0f, 60.0f, 10.0f),
-                        Justification::centredLeft, false);
-        }
+        if (k % labelEvery == 0 && x < plot.getRight() - 18.0f)
+            sobre::write (g, timeText (s.timeMs * (float) k), x, timesAt, sobre::mono (11.0f), k == 1 ? sobre::ink : sobre::dim);
     }
 
-    g.setColour (Colour (0x30ffd2d6));
-    g.fillRect (plot.getX(), mid, plot.getWidth(), 1.0f);
-
-    g.setFont (capsFont (8.5f));
-    g.setColour (haze);
-    g.drawText ("L", Rectangle<float> (plot.getX(), plot.getY() + 2.0f, 14.0f, 12.0f), Justification::centred, false);
-    g.drawText ("R", Rectangle<float> (plot.getX(), plot.getBottom() - 14.0f, 14.0f, 12.0f), Justification::centred, false);
+    sobre::hline (g, plot.getX(), plot.getRight(), mid, sobre::axis);
+    sobre::write (g, "L", plot.getX(), plot.getY() + 12.0f, sobre::text (12.0f), sobre::dim, Justification::left);
+    sobre::write (g, "R", plot.getX(), plot.getBottom() - 2.0f, sobre::text (12.0f), sobre::dim, Justification::left);
 
     // The hit itself, where it all starts.
     {
         const auto x = xOf (0.0f);
-        g.setColour (bone.withAlpha (0.85f));
-        g.fillRect (Rectangle<float> (2.0f, 1.6f * halfHeight * heightOf (ebx::dryGain (s.mix))).withCentre ({ x, mid }));
-        g.setFont (capsFont (8.0f));
-        g.setColour (haze);
-        g.drawText ("IN", Rectangle<float> (x - 12.0f, plot.getY() - 1.0f, 24.0f, 10.0f), Justification::centred, false);
+        g.setColour (Colours::white);
+        g.fillRoundedRectangle (Rectangle<float> (6.0f, jmax (6.0f, 2.0f * halfHeight * heightOf (ebx::dryGain (s.mix)))).withCentre ({ x, mid }), 3.0f);
+        sobre::write (g, "dry", x, timesAt, sobre::mono (11.0f), sobre::dim);
     }
 
     auto repeats = ebx::predictRepeats (s, s.timeMs, spanMs);
@@ -440,10 +311,10 @@ void EchoDisplay::paintRepeats (Graphics& g, Rectangle<float> area, const ebx::S
 
                 mound.closeSubPath();
 
-                g.setColour (lit.withAlpha (alpha * 0.5f * analog));
+                g.setColour (body.interpolatedWith (lit, 0.6f * flash).withAlpha (alpha * 0.7f * analog));
                 g.fillPath (mound);
                 g.setColour (lit.withAlpha (alpha * analog));
-                g.strokePath (mound, PathStrokeType (1.2f));
+                g.strokePath (mound, PathStrokeType (1.4f));
             }
 
             // Digital: a sharp line with a dot on top, the more exact the more
@@ -456,16 +327,20 @@ void EchoDisplay::paintRepeats (Graphics& g, Rectangle<float> area, const ebx::S
                 const auto bar = side == 0 ? Rectangle<float> (baseX - barWidth * 0.5f, mid - h, barWidth, h)
                                            : Rectangle<float> (baseX - barWidth * 0.5f, mid, barWidth, h);
 
-                g.setColour (lit.withAlpha ((0.12f + 0.12f * digital) * crisp * alpha));
-                g.fillRect (bar.expanded (3.0f + 3.0f * digital, 0.0f));
                 g.setColour (lit.withAlpha (crisp * alpha));
                 g.fillRect (bar);
+            }
 
-                const auto tip = Point<float> (baseX, mid + direction * h);
-                g.setColour (lit.withAlpha (0.3f * digital * crisp * alpha));
-                g.fillEllipse (Rectangle<float> (11.0f, 11.0f).withCentre (tip));
-                g.setColour (lit.withAlpha (crisp * alpha));
-                g.fillEllipse (Rectangle<float> (5.0f, 5.0f).withCentre (tip));
+            // What is taken hold of to shape it.
+            const Point<float> tip (baseX + wobble * (float) index * 1.4f * analog, mid + direction * h);
+
+            if (h > 9.0f && (side == 0 || r.level[1] > r.level[0] * 1.25f))
+            {
+                const auto ring = Rectangle<float> (7.0f, 7.0f).withCentre (tip);
+                g.setColour (sobre::ground);
+                g.fillEllipse (ring);
+                g.setColour (lit.withAlpha (alpha));
+                g.drawEllipse (ring, 1.6f);
             }
         }
     }
@@ -480,7 +355,7 @@ void EchoDisplay::paintRepeats (Graphics& g, Rectangle<float> area, const ebx::S
         int labelled = 0;
         float lastLabelX = -100.0f;
 
-        g.setFont (monoFont (8.5f));
+        g.setFont (sobre::mono (11.0f));
 
         for (const auto& r : repeats)
         {
@@ -513,7 +388,7 @@ void EchoDisplay::paintRepeats (Graphics& g, Rectangle<float> area, const ebx::S
             {
                 const auto n = roundToInt (semis);
                 g.setColour (characterColour (s.character).withAlpha (0.9f));
-                g.drawText ((n > 0 ? "+" : "") + String (n), Rectangle<float> (x + 2.0f, y - 11.0f, 34.0f, 10.0f),
+                g.drawText ((n > 0 ? "+" : "") + String (n), Rectangle<float> (x + 3.0f, y - 13.0f, 34.0f, 12.0f),
                             Justification::centredLeft, false);
                 lastLabelX = x;
                 ++labelled;
@@ -537,28 +412,23 @@ void EchoDisplay::paintRepeats (Graphics& g, Rectangle<float> area, const ebx::S
     }
 
     // What is not plain to see from the marks alone.
-    g.setFont (capsFont (8.5f));
-    g.setColour (s.pattern ? colour : haze.withAlpha (0.7f));
-    g.drawText (! s.pattern ? String ("DRAG A REPEAT TO SHAPE IT")
-                : s.pingPong > 0.0f ? String::fromUTF8 ("PATTERN  ·  DRAG UP: LEFT  ·  DOWN: RIGHT  ·  CLICK: BOTH  ·  DOUBLE-CLICK: RESET")
-                                    : String::fromUTF8 ("PATTERN  ·  DRAG: LEVEL  ·  DOUBLE-CLICK: RESET"),
-                plot.withTrimmedLeft (40.0f).removeFromTop (12.0f), Justification::centredLeft, false);
-
-    g.setFont (capsFont (10.0f));
+    const auto word = ! s.pattern ? String ("Drag a repeat to shape it")
+                    : s.pingPong > 0.0f ? String ("Drag up for left, down for right. Click for both sides, double-click to reset")
+                                        : String ("Drag a repeat for its level, double-click to reset");
+    sobre::write (g, word, plot.getCentreX(), plot.getBottom() + 47.0f, sobre::text (12.0f), sobre::dim);
 
     if (s.freeze)
     {
         const auto loop = s.timeMs * (float) ((ebx::headMask (s.heads) & 4) != 0 ? 3 : ((ebx::headMask (s.heads) & 2) != 0 ? 2 : 1));
         const auto x0 = xOf (0.0f), x1 = xOf (jmin (loop, spanMs));
 
-        g.setColour (Colour (0xffbfe9ff));
-        g.drawText (String::fromUTF8 ("FREEZE  ∞"), plot.removeFromTop (14.0f).withTrimmedRight (6.0f), Justification::centredRight, false);
-        g.fillRect (x0, area.getBottom() - 4.0f, x1 - x0, 2.0f);
+        sobre::write (g, "Frozen", plot.getRight(), plot.getY() + 12.0f, sobre::text (12.0f), sobre::ink, Justification::right);
+        g.setColour (sobre::accent());
+        g.fillRect (x0, plot.getBottom() + 3.0f, x1 - x0, 2.0f);
     }
     else if (s.feedback > 1.0f && ! s.pattern)
     {
-        g.setColour (warm);
-        g.drawText ("SELF-OSC", plot.removeFromTop (14.0f).withTrimmedRight (6.0f), Justification::centredRight, false);
+        sobre::write (g, "Self-oscillating", plot.getRight(), plot.getY() + 12.0f, sobre::text (12.0f), sobre::accent(), Justification::right);
     }
 }
 
@@ -644,67 +514,6 @@ void EchoDisplay::mouseDoubleClick (const MouseEvent& e)
 {
     if (repeatsPlot.contains (e.position))
         setParameter ("pattern", 0.0f);
-}
-
-void EchoDisplay::paintTrace (Graphics& g, Rectangle<float> area, const ebx::Settings& s)
-{
-    const auto colour = characterColour (s.character);
-
-    g.setColour (Colour (0x40000000));
-    g.fillRoundedRectangle (area, 6.0f);
-
-    auto plot = area.reduced (8.0f, 4.0f);
-    plot.removeFromLeft (26.0f);
-
-    g.setFont (capsFont (8.0f));
-    g.setColour (haze);
-    g.drawText ("OUT", area.withWidth (30.0f), Justification::centred, false);
-
-    const auto mid = plot.getCentreY();
-    const auto half = plot.getHeight() * 0.5f;
-    const auto frames = jmin (EchoBoxProcessor::kTraceFrames - 2, (int) (EchoBoxProcessor::kTraceRate * 4.0));
-    const auto head = processor.getTraceHead();
-
-    Path out, in;
-    out.startNewSubPath (plot.getRight(), mid);
-
-    // The newest on the right, the oldest falling off to the left.
-    for (int k = 0; k < frames; ++k)
-    {
-        const auto f = processor.getTraceFrame (head - k);
-        const auto x = plot.getRight() - plot.getWidth() * (float) k / (float) (frames - 1);
-        out.lineTo (x, mid - heightOf (f.left) * half);
-    }
-
-    for (int k = frames - 1; k >= 0; --k)
-    {
-        const auto f = processor.getTraceFrame (head - k);
-        const auto x = plot.getRight() - plot.getWidth() * (float) k / (float) (frames - 1);
-        out.lineTo (x, mid + heightOf (f.right) * half);
-    }
-
-    out.closeSubPath();
-
-    g.setColour (colour.withAlpha (0.35f));
-    g.fillPath (out);
-    g.setColour (colour.withAlpha (0.8f));
-    g.strokePath (out, PathStrokeType (1.0f));
-
-    // What came in, a thin white line over it.
-    for (int k = 0; k < frames; ++k)
-    {
-        const auto f = processor.getTraceFrame (head - k);
-        const auto x = plot.getRight() - plot.getWidth() * (float) k / (float) (frames - 1);
-        const auto y = mid - heightOf (f.in) * half;
-
-        if (k == 0)
-            in.startNewSubPath (x, y);
-        else
-            in.lineTo (x, y);
-    }
-
-    g.setColour (bone.withAlpha (0.55f));
-    g.strokePath (in, PathStrokeType (1.0f));
 }
 
 } // namespace onirique

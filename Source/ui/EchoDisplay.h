@@ -8,19 +8,16 @@
 namespace onirique
 {
 
-/** Three pictures of the same echo.
+/** Two pictures of the same echo.
 
     On the left, the machine itself, which turns from a memory chip into a
-    tape deck as the character goes from digital to analog: the time it is
-    set to, its heads, and where on that journey it stands.
+    tape deck as the character goes from digital to analog.
 
     On the right, the repeats one hit will make: one mark for each, as loud
     as it comes back, sharp and stepped when digital, soft and smeared when
     tape, the left side over the right so that a ping-pong is seen to cross,
     with the pitch each one has climbed to. A cursor runs along it from the
     last hit, lighting the repeats as they are heard.
-
-    Under them, what has just gone in and come out, scrolling.
 
     The repeats can be drawn by hand: drag one up or down for how loud it
     is; with ping-pong on, dragged above the line it goes left, below it
@@ -39,17 +36,13 @@ public:
     void mouseUp (const MouseEvent&) override;
     void mouseDoubleClick (const MouseEvent&) override;
 
-    /** The colour of the character: electric blue, white in the middle, the
-        warm red of tape. */
+    /** The colour of the character: white when digital, the colour of the
+        interface when tape. */
     static Colour characterColour (float character);
 
-    /** Where on its journey the character stands, in a word. */
-    static String zoneName (float character);
-
 private:
-    void paintMachine (Graphics&, Rectangle<float>, const ebx::Settings&);
+    void paintMachine (Graphics&, const ebx::Settings&);
     void paintRepeats (Graphics&, Rectangle<float>, const ebx::Settings&);
-    void paintTrace (Graphics&, Rectangle<float>, const ebx::Settings&);
 
     /** How long ago the last hit came in, in ms, or a negative number if
         there has been none within reach of the trace. */

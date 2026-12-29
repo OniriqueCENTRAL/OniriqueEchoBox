@@ -15,70 +15,6 @@ namespace
         static OniriqueLookAndFeel laf;
         return laf;
     }
-    constexpr int kTitleLeft = 72;
-    constexpr int kFootHeight = 46;
-    constexpr int kPanelGap = 12;
-    constexpr int kPanelHeading = 26;
-
-    // How many controls wide each family is.
-    constexpr int kPanelColumns[] = { 4, 2, 3 };
-    constexpr int kColumns = 9;
-    const char* const kPanelNames[] = { "ECHO", "CHARACTER", "COLOUR" };
-
-    Font titleFont (bool heavy)
-    {
-        return displayFont (23.0f, heavy).withExtraKerningFactor (0.09f);
-    }
-
-    /** A four-pointed star, as on the Onirique sigil. */
-    Path star (Point<float> centre, float radius)
-    {
-        Path p;
-        const auto waist = radius * 0.16f;
-
-        p.startNewSubPath (centre.x, centre.y - radius);
-        p.lineTo (centre.x + waist, centre.y - waist);
-        p.lineTo (centre.x + radius, centre.y);
-        p.lineTo (centre.x + waist, centre.y + waist);
-        p.lineTo (centre.x, centre.y + radius);
-        p.lineTo (centre.x - waist, centre.y + waist);
-        p.lineTo (centre.x - radius, centre.y);
-        p.lineTo (centre.x - waist, centre.y - waist);
-        p.closeSubPath();
-        return p;
-    }
-
-    constexpr int kLogoWidth = 44;
-    constexpr int kLogoMargin = 8;   // room for the glow around it
-
-    Image makeLogo()
-    {
-        const auto sigil = ImageCache::getFromMemory (BinaryData::sigil_png, BinaryData::sigil_pngSize);
-
-        if (! sigil.isValid())
-            return {};
-
-        const auto width = 2 * kLogoWidth;
-        const auto height = width * sigil.getHeight() / sigil.getWidth();
-        const auto margin = 2 * kLogoMargin;
-
-        Image padded (Image::ARGB, width + 2 * margin, height + 2 * margin, true);
-
-        {
-            Graphics g (padded);
-            g.setImageResamplingQuality (Graphics::highResamplingQuality);
-            g.drawImage (sigil, Rectangle<int> (margin, margin, width, height).toFloat());
-        }
-
-        Image result (Image::ARGB, padded.getWidth(), padded.getHeight(), true);
-        Graphics g (result);
-
-        GlowEffect glow;
-        glow.setGlowProperties (7.0f, ember.withAlpha (0.8f));
-        glow.applyEffect (padded, g, 1.0f, 1.0f);
-
-        return result;
-    }
 }
 
 EchoBoxEditor::EchoBoxEditor (EchoBoxProcessor& p)
@@ -88,7 +24,6 @@ EchoBoxEditor::EchoBoxEditor (EchoBoxProcessor& p)
       browser (p)
 {
     setLookAndFeel (&sharedLookAndFeel());
-    logo = makeLogo();
 
     auto& state = processor.apvts;
 
@@ -140,7 +75,7 @@ EchoBoxEditor::EchoBoxEditor (EchoBoxProcessor& p)
 
     const std::pair<Knob*, const char*> knobs[] = { { &feedback, "feedback" }, { &mix, "mix" }, { &delayOut, "delayout" }, { &character, "character" },
                                                     { &tone, "tone" }, { &pitch, "pitch" }, { &wobble, "wobble" },
-                                                    { &pingPong, "pingpong" }, { &space, "space" } };
+                                                    { &space, "space" } };
 
     for (const auto& [knob, id] : knobs)
     {
@@ -151,10 +86,8 @@ EchoBoxEditor::EchoBoxEditor (EchoBoxProcessor& p)
     addAndMakeVisible (time);
     attachTime (state.getRawParameterValue ("sync")->load() > 0.5f);
 
-    character.setEnds ("DIG", "TAPE");
-    tone.setEnds ("DARK", "BRIGHT");
-    pitch.setEnds ("-12", "+12");
-    feedback.setEnds ("0", "110");
+    character.setEnds ("Digital", "Tape");
+    character.setTicks (33);
 
     for (auto* b : { &syncButton, &freezeButton, &bypassButton })
     {
@@ -188,7 +121,7 @@ EchoBoxEditor::EchoBoxEditor (EchoBoxProcessor& p)
 
         set ("pingon", 1.0f);
 
-        if (pingPong.slider.getValue() <= 0.0)
+        if (pingPong.getValue() <= 0.0)
             set ("pingpong", 100.0f);
     };
     addAndMakeVisible (pingButton);
@@ -206,7 +139,7 @@ EchoBoxEditor::EchoBoxEditor (EchoBoxProcessor& p)
     {
         auto& button = headButtons[k];
         button.setButtonText (String (k + 1));
-        button.getProperties().set ("plain", true);
+        button.getProperties().set ("head", true);
         button.onClick = [this, k]
         {
             const auto mask = ebx::headMask (roundToInt (processor.apvts.getRawParameterValue ("heads")->load())) ^ (1 << k);
@@ -223,6 +156,9 @@ EchoBoxEditor::EchoBoxEditor (EchoBoxProcessor& p)
 
     sliderAttachments.push_back (std::make_unique<SliderAttachment> (state, "out", output));
     addAndMakeVisible (output);
+
+    sliderAttachments.push_back (std::make_unique<SliderAttachment> (state, "pingpong", pingPong));
+    addAndMakeVisible (pingPong);
 
     // What each control does, for a pointer that rests on it.
     describe ({ &eq }, "L'EQ de l'écho, comme sur ONIRIQUE VERB, avec le spectre en direct. IN : ce qui entre dans l'écho (le son sec n'est pas touché). OUT : les répétitions qui en sortent. Tire les points : les coupes en largeur ; grave, médium et aigu en largeur (fréquence) et en hauteur (gain). Double-clic sur un point : retour à zéro.");
@@ -262,6 +198,7 @@ EchoBoxEditor::EchoBoxEditor (EchoBoxProcessor& p)
 
     licenseOverlay = std::make_unique<onirique::license::Overlay> ("ECHOBOX", processor.license);
     addAndMakeVisible (*licenseOverlay);
+    bar.setLicenceAction ([this] { licenseOverlay->openPage(); });
 
     setResizable (true, true);
     setResizeLimits (980, 620, 2200, 1300);
@@ -286,11 +223,6 @@ void EchoBoxEditor::attachTime (bool shouldSync)
 
     synced = (int) shouldSync;
     time.attach (processor.apvts, shouldSync ? "division" : "time");
-
-    if (shouldSync)
-        time.setEnds ("1/32", "1/1");
-    else
-        time.setEnds ("20ms", "2s");
 
     time.repaint();
 }
@@ -361,10 +293,9 @@ void EchoBoxEditor::timerCallback()
     {
         // les menus, champs et boutons reprennent la nouvelle couleur tout de suite
         if (auto* lf = dynamic_cast<onirique::theme::OniriqueLookAndFeel*> (&getLookAndFeel())) { lf->applyColours(); sendLookAndFeelChange(); }
-        daBackdrop = {};
-        daBackdrop = {};
         std::function<void (juce::Component&)> all = [&all] (juce::Component& k) { k.repaint(); for (auto* ch : k.getChildren()) all (*ch); };
         all (*this);
+        shownCharacter = -1.0f;
     }
     eq.tick (1.0 / 30.0);
 
@@ -479,198 +410,58 @@ void EchoBoxEditor::updateHoverTip()
     hoverTip.repaint();
 }
 
-int EchoBoxEditor::titleRight() const
-{
-    return kTitleLeft
-           + roundToInt (GlyphArrangement::getStringWidth (titleFont (true), "ONIRIQUE")
-                         + GlyphArrangement::getStringWidth (titleFont (false), "ECHOBOX"))
-           + 12;
-}
-
-void EchoBoxEditor::paintHeader (Graphics& g, Rectangle<int> header)
-{
-    const auto area = header.toFloat();
-    const auto seconds = (Time::getMillisecondCounterHiRes() - openedAt) * 0.001;
-
-    // The crimson of the range: darkest at the sigil, brightest behind the
-    // name, and falling away again to the right and towards the foot.
-    ColourGradient ground (onirique::look::tint (0xff2c060b), 0.0f, 0.0f, onirique::look::tint (0xff3b080e), area.getRight(), 0.0f, false);
-    ground.addColour (0.32, onirique::look::tint (0xff7a0e1c));
-    ground.addColour (0.7, onirique::look::tint (0xff5a0a14));
-    g.setGradientFill (ground);
-    g.fillRect (area);
-
-    g.setGradientFill (ColourGradient (Colours::transparentBlack, 0.0f, area.getY(),
-                                       Colour (0x73000000), 0.0f, area.getBottom(), false));
-    g.fillRect (area);
-
-    if (logo.isValid())
-    {
-        const auto logoWidth = (float) logo.getWidth() * 0.5f;
-        const auto logoHeight = (float) logo.getHeight() * 0.5f;
-
-        g.drawImage (logo, { 16.0f - (float) kLogoMargin, area.getCentreY() - logoHeight * 0.5f, logoWidth, logoHeight });
-    }
-
-    // The name: the house in white, the product in a paler weight beside it.
-    const auto nameWidth = GlyphArrangement::getStringWidth (titleFont (true), "ONIRIQUE");
-
-    g.setColour (Colours::white);
-    g.setFont (titleFont (true));
-    g.drawText ("ONIRIQUE", area.withTrimmedLeft ((float) kTitleLeft).withWidth (nameWidth + 4.0f),
-                Justification::centredLeft, false);
-
-    g.setColour (Colour (0xffe3b5ba));
-    g.setFont (titleFont (false));
-    g.drawText ("ECHOBOX", area.withTrimmedLeft ((float) kTitleLeft + nameWidth + 10.0f).withWidth (280.0f),
-                Justification::centredLeft, false);
-
-    // Stars beside it, each breathing at its own pace.
-    struct Spark { float x, y, radius, rate, offset; };
-    static const Spark sparks[] = { { 10.0f, 17.0f, 5.5f, 0.9f, 0.0f },  { 27.0f, 11.0f, 3.0f, 1.3f, 1.7f },
-                                    { 38.0f, 24.0f, 4.0f, 0.7f, 3.1f },  { 18.0f, 42.0f, 4.5f, 1.1f, 4.4f },
-                                    { 34.0f, 48.0f, 2.5f, 1.6f, 2.3f },  { 46.0f, 38.0f, 2.0f, 1.0f, 5.2f } };
-
-    const auto sparkLeft = (float) titleRight();
-
-    for (const auto& s : sparks)
-    {
-        const auto glow = 0.5f + 0.5f * (float) std::sin (seconds * s.rate * 2.0 + s.offset);
-
-        g.setColour (Colours::white.withAlpha (0.25f + 0.65f * glow));
-        g.fillPath (star ({ sparkLeft + s.x, area.getY() + s.y }, s.radius * (0.8f + 0.2f * glow)));
-    }
-
-    // The foot of the header: a faint rule, and a streak of light that runs
-    // along it from left to right and comes round again.
-    const auto footY = area.getBottom() - 2.0f;
-
-    g.setColour (Colour (0x30ffd2d6));
-    g.fillRect (0.0f, footY, area.getWidth(), 1.0f);
-
-    const auto length = jmax (160.0f, area.getWidth() * 0.22f);
-    const auto cycle = 3.6;
-    const auto travelled = (float) (std::fmod (seconds, cycle) / cycle);
-    const auto head = -40.0f + travelled * (area.getWidth() + length + 80.0f);
-    const auto tail = head - length;
-
-    // Bright at the head, trailing off behind it, with a halo around the lot.
-    ColourGradient halo (Colours::transparentBlack, tail, 0.0f, Colours::transparentBlack, head + 14.0f, 0.0f, false);
-    halo.addColour (0.82, ember.withAlpha (0.55f));
-    g.setGradientFill (halo);
-    g.fillRect (tail, footY - 3.0f, length + 14.0f, 7.0f);
-
-    ColourGradient streak (Colours::transparentWhite, tail, 0.0f, Colours::transparentWhite, head + 6.0f, 0.0f, false);
-    streak.addColour (0.55, emberLit.withAlpha (0.9f));
-    streak.addColour (0.93, Colours::white);
-    g.setGradientFill (streak);
-    g.fillRoundedRectangle (tail, footY - 0.5f, length + 6.0f, 2.0f, 1.0f);
-}
-
 void EchoBoxEditor::paint (Graphics& g)
 {
-    if (daBackdrop.getWidth() != getWidth() || daBackdrop.getHeight() != getHeight())
-        daBackdrop = onirique::da::backdrop (getWidth(), getHeight(), (float) getWidth() / 1100.0f);
-    g.drawImageAt (daBackdrop, 0, 0);
+    sobre::backdrop (g, getLocalBounds().toFloat());
 
+    const sobre::Sheet sheet (*this, kSheetWidth, kSheetHeight);
+    Graphics::ScopedSaveState state (g);
+    g.addTransform (sheet.transform());
 
-    // Each family on its own ground, a shade redder than the rest, under
-    // its name.
-    for (int i = 0; i < kNumPanels; ++i)
-    {
-        const auto panel = panels[i].toFloat().reduced (0.5f);
-
-        // posé sur le fond : un simple trait entre deux familles
-        if (i > 0)
-        {
-            g.setColour (line);
-            g.fillRect (panel.getX() - kPanelGap * 0.5f - 0.5f, panel.getY() + 8.0f, 1.0f, panel.getHeight() - 16.0f);
-        }
-
-        g.setColour (haze);
-        g.setFont (capsFont (9.5f).withExtraKerningFactor (0.3f));
-        g.drawText (kPanelNames[i], panels[i].withHeight (kPanelHeading).translated (0, 2), Justification::centred, false);
-    }
-
-    g.setColour (mist);
-    g.setFont (capsFont (10.0f));
-    g.drawText ("HEADS", headsHeading, Justification::centred, false);
-}
-
-Rectangle<int> EchoBoxEditor::cell (int panel, int row, float column) const
-{
-    auto area = panels[panel].reduced (8, 0).withTrimmedTop (kPanelHeading).withTrimmedBottom (10);
-    const auto rowHeight = (area.getHeight() - 8) / 2;
-    const auto width = (float) area.getWidth() / (float) kPanelColumns[panel];
-
-    return { area.getX() + roundToInt (column * width), area.getY() + row * (rowHeight + 8), roundToInt (width), rowHeight };
+    // One rule under the screens, and one either side of the character.
+    const auto dy = sheet.dy();
+    sobre::hline (g, 28.0f, sheet.width - 28.0f, 378.0f + dy);
+    sobre::vline (g, sheet.x (440.0f), 396.0f + dy, 694.0f + dy);
+    sobre::vline (g, sheet.x (720.0f), 396.0f + dy, 694.0f + dy);
+    sobre::write (g, "Output", sheet.x (1068.0f), 574.0f + dy, sobre::text (12.5f), sobre::ink);
 }
 
 void EchoBoxEditor::resized()
 {
-    auto bounds = getLocalBounds();
-    bounds.removeFromTop (headerHeight());
+    const sobre::Sheet sheet (*this, kSheetWidth, kSheetHeight);
 
-    // la barre « Nuit » en haut, la pastille de licence à sa place dans la barre
-    const float barScale = (float) getWidth() / (float) kBarUnits;
+    // la barre en haut, la pastille de licence à sa place dans la barre
     bar.setPillWidth (licenseOverlay != nullptr ? licenseOverlay->pillWidth() : 0);
-    bar.place (barScale, getLocalBounds());
+    bar.place (sheet.scale, getLocalBounds());
     if (licenseOverlay != nullptr)
-        licenseOverlay->fit (getLocalBounds(), barScale, bar.getPillArea(), Justification::centredRight);
+        licenseOverlay->fit (getLocalBounds(), sheet.scale, bar.getPillArea(), Justification::centredRight);
 
-    auto foot = bounds.removeFromBottom (kFootHeight).reduced (14, 0).withTrimmedBottom (12).withTrimmedTop (4);
-    output.setBounds (foot.removeFromRight (100));
+    // What the window has to spare in height goes to the screens.
+    const auto dy = sheet.dy();
+    const auto screens = sheet.x (806.0f);
+    sheet.put (display, 0.0f, 60.0f, screens, 310.0f + dy);
+    sheet.put (eq, screens, 60.0f, sheet.width - screens, 310.0f + dy);
 
+    // The heads, on the tape under the reels.
+    for (int k = 0; k < ebx::kNumHeads; ++k)
+        sheet.put (headButtons[k], 51.0f + 42.0f * (float) k, 272.0f + dy * 0.5f, 22.0f, 20.0f);
 
-    // The families take the lower half, the screen what is left above them.
-    auto lower = bounds.removeFromBottom (jlimit (280, 380, bounds.getHeight() * 50 / 100)).reduced (14, 0);
-    const auto unit = (lower.getWidth() - (kNumPanels - 1) * kPanelGap) / kColumns;
+    time.place (sheet, sheet.x (94.0f), 486.0f + dy, 34.0f, 14.0f);
+    feedback.place (sheet, sheet.x (222.0f), 486.0f + dy, 34.0f, 14.0f);
+    mix.place (sheet, sheet.x (350.0f), 486.0f + dy, 34.0f, 14.0f);
+    sheet.put (syncButton, sheet.x (94.0f) - 44.0f, 612.0f + dy, 88.0f, 30.0f);
+    sheet.put (freezeButton, sheet.x (222.0f) - 44.0f, 612.0f + dy, 88.0f, 30.0f);
+    sheet.put (pingButton, sheet.x (350.0f) - 44.0f, 612.0f + dy, 88.0f, 30.0f);
+    sheet.put (pingPong, sheet.x (350.0f) - 44.0f, 650.0f + dy, 88.0f, 26.0f);
 
-    for (int i = 0; i < kNumPanels; ++i)
-    {
-        panels[i] = i == kNumPanels - 1 ? lower : lower.removeFromLeft (unit * kPanelColumns[i]);
-        lower.removeFromLeft (kPanelGap);
-    }
+    character.place (sheet, sheet.x (580.0f), 526.0f + dy, 74.0f, 18.0f);
 
-    auto screen = bounds.reduced (14, 12);
-    eq.setBounds (screen.removeFromRight (jlimit (320, 460, screen.getWidth() * 34 / 100)));
-    screen.removeFromRight (kPanelGap);
-    display.setBounds (screen);
-
-    // The browser lies over everything under the header.
-    browser.setBounds (getLocalBounds().withTrimmedTop (headerHeight()).reduced (14, 12));
-
-    // The echo: three dials over their switches.
-    time.setBounds (cell (0, 0, 0));
-    feedback.setBounds (cell (0, 0, 1));
-    mix.setBounds (cell (0, 0, 2));
-    delayOut.setBounds (cell (0, 0, 3));
-
-    auto button = [] (Rectangle<int> area, int width) { return area.withSizeKeepingCentre (jmin (width, area.getWidth() - 12), 30); };
-
-    syncButton.setBounds (button (cell (0, 1, 0), 84));
-    freezeButton.setBounds (button (cell (0, 1, 3), 96));
-
-    auto heads = cell (0, 1, 1.5f);
-    headsHeading = heads.withSizeKeepingCentre (heads.getWidth(), 15).translated (0, -24);
-    auto strip = button (heads, 3 * 30 + 2 * 6);
-
-    for (auto& b : headButtons)
-    {
-        b.setBounds (strip.removeFromLeft (30));
-        strip.removeFromLeft (6);
-    }
-
-    // The character, alone and large.
-    character.setBounds (cell (1, 0, 0).getUnion (cell (1, 1, 1)).reduced (16, 6));
-
-    // The colour: three over two.
-    tone.setBounds (cell (2, 0, 0));
-    pitch.setBounds (cell (2, 0, 1));
-    wobble.setBounds (cell (2, 0, 2));
-    pingButton.setBounds (button (cell (2, 1, 0), 104));
-    pingPong.setBounds (cell (2, 1, 1));
-    space.setBounds (cell (2, 1, 2));
+    tone.place (sheet, sheet.x (812.0f), 474.0f + dy, 25.0f);
+    pitch.place (sheet, sheet.x (940.0f), 474.0f + dy, 25.0f);
+    wobble.place (sheet, sheet.x (1068.0f), 474.0f + dy, 25.0f);
+    space.place (sheet, sheet.x (812.0f), 612.0f + dy, 25.0f);
+    delayOut.place (sheet, sheet.x (940.0f), 612.0f + dy, 25.0f);
+    sheet.put (output, sheet.x (1068.0f) - 46.0f, 594.0f + dy, 92.0f, 32.0f);
 }
 
 } // namespace onirique

@@ -9,7 +9,7 @@ using namespace theme;
 
 namespace
 {
-    const char* const kBandNames[] { "LOW CUT", "LOW", "MID", "HIGH", "HIGH CUT" };
+    const char* const kBandNames[] { "Low cut", "Low", "Mid", "High", "High cut" };
 
     // Which value of the EQ each band's frequency and gain are; -1: none.
     constexpr int kFreqOf[] { ebx::Eq::lowCut, ebx::Eq::lowFreq, ebx::Eq::midFreq, ebx::Eq::highFreq, ebx::Eq::highCut };
@@ -46,10 +46,13 @@ RangedAudioParameter* EqView::gainParam (int band) const
 
 Rectangle<float> EqView::plot() const noexcept
 {
-    return getLocalBounds().toFloat().reduced (14.0f, 10.0f).withTrimmedTop (22.0f).withTrimmedBottom (12.0f);
+    return getLocalBounds().toFloat().withTrimmedLeft (22.0f).withTrimmedRight (32.0f).withTrimmedTop (52.0f).withTrimmedBottom (66.0f);
 }
 
-Rectangle<float> EqView::tab (bool out) const noexcept { return { out ? 54.0f : 18.0f, 9.0f, 34.0f, 18.0f }; }
+Rectangle<float> EqView::tab (bool out) const noexcept
+{
+    return { plot().getRight() - (out ? 52.0f : 104.0f), 18.0f, 52.0f, 26.0f };
+}
 
 float EqView::xFor (float hz) const noexcept
 {
@@ -132,30 +135,16 @@ void EqView::tick (double seconds)
 
 void EqView::paint (Graphics& g)
 {
-    const auto bounds = getLocalBounds().toFloat().reduced (0.5f);
-
-    // posé sur le fond, sans cadre
-
     const auto a = plot();
-    g.setFont (monoFont (9.0f));
 
-    for (auto f : { 50.0f, 100.0f, 200.0f, 500.0f, 1000.0f, 2000.0f, 5000.0f, 10000.0f })
+    for (auto f : { 100.0f, 1000.0f, 10000.0f })
     {
-        g.setColour (bone.withAlpha (f == 100.0f || f == 1000.0f || f == 10000.0f ? 0.08f : 0.04f));
-        g.drawVerticalLine ((int) xFor (f), a.getY(), a.getBottom());
-        g.setColour (haze.withAlpha (0.7f));
-        g.drawText (f >= 1000.0f ? String ((int) (f / 1000.0f)) + "k" : String ((int) f),
-                    Rectangle<float> (xFor (f) - 15.0f, a.getBottom() + 1.0f, 30.0f, 11.0f), Justification::centred, false);
+        sobre::vline (g, xFor (f), a.getY(), a.getBottom(), sobre::grid);
+        sobre::write (g, f >= 1000.0f ? String ((int) (f / 1000.0f)) + "k" : String ((int) f), xFor (f), a.getBottom() + 24.0f,
+                      sobre::mono (11.0f), sobre::dim);
     }
 
-    for (auto db : { 12.0f, -12.0f, -24.0f })
-    {
-        g.setColour (bone.withAlpha (0.04f));
-        g.drawHorizontalLine ((int) yFor (db), a.getX(), a.getRight());
-    }
-
-    g.setColour (bone.withAlpha (0.12f));
-    g.drawHorizontalLine ((int) yFor (0.0f), a.getX(), a.getRight());
+    sobre::hline (g, a.getX(), a.getRight(), yFor (0.0f), sobre::axis);
 
     // The live spectrum, behind the curves.
     {
@@ -179,7 +168,7 @@ void EqView::paint (Graphics& g)
 
         spec.lineTo (a.getRight(), a.getBottom());
         spec.closeSubPath();
-        g.setGradientFill (ColourGradient (bone.withAlpha (0.14f), 0.0f, a.getY(), bone.withAlpha (0.02f), 0.0f, a.getBottom(), false));
+        g.setGradientFill (ColourGradient (Colour (0xffd9d2d4).withAlpha (0.16f), 0.0f, a.getY(), Colour (0xffd9d2d4).withAlpha (0.02f), 0.0f, a.getBottom(), false));
         g.fillPath (spec);
     }
 
@@ -226,47 +215,37 @@ void EqView::paint (Graphics& g)
 
     Path curve, fill;
     curveFor (editOut, curve, fill);
-    g.setGradientFill (ColourGradient (ember.withAlpha (0.22f), 0.0f, a.getY(), ember.withAlpha (0.0f), 0.0f, a.getBottom(), false));
+    g.setGradientFill (ColourGradient (sobre::data().withAlpha (0.30f), 0.0f, a.getY(), sobre::data().withAlpha (0.03f), 0.0f, a.getBottom(), false));
     g.fillPath (fill);
-    g.setColour (ember.withAlpha (0.25f));
-    g.strokePath (curve, PathStrokeType (4.0f));
-    g.setColour (emberLit);
-    g.strokePath (curve, PathStrokeType (1.5f));
+    g.setColour (Colours::white);
+    g.strokePath (curve, PathStrokeType (2.2f, PathStrokeType::curved, PathStrokeType::rounded));
 
     for (int band = 0; band < ebx::Eq::kBands; ++band)
     {
         const auto pt = handle (band);
         const auto hot = band == grabbed || band == hover;
-        const auto r = hot ? 6.0f : 4.5f;
+        const auto r = hot ? 7.0f : 5.5f;
 
-        if (hot)
-        {
-            g.setColour (ember.withAlpha (0.25f));
-            g.fillEllipse (circle (pt, r * 2.0f));
-        }
-
-        g.setColour (night);
+        g.setColour (hot ? sobre::accent() : sobre::ground);
         g.fillEllipse (circle (pt, r));
-        g.setColour (gainParam (band) != nullptr ? emberLit : bone);
-        g.drawEllipse (circle (pt, r), 1.5f);
+        g.setColour (Colours::white);
+        g.drawEllipse (circle (pt, r), 2.0f);
     }
 
-    // IN / OUT, then the band being touched or what the chosen EQ is for.
+    // In or out, then the band being touched or what the chosen EQ is for.
+    sobre::box (g, tab (false).getUnion (tab (true)));
+
     for (auto out : { false, true })
     {
-        const auto t = tab (out);
-        const auto selected = out == editOut;
-        g.setFont (capsFont (10.5f));
-        g.setColour (selected ? emberLit : haze.withAlpha (0.6f));
-        g.drawText (out ? "OUT" : "IN", t, Justification::centred, false);
+        if (out == editOut)
+            sobre::litBox (g, tab (out).reduced (2.0f), 6.0f);
 
-        if (selected)
-            g.fillRect (t.getCentreX() - 8.0f, t.getBottom() - 1.0f, 16.0f, 1.5f);
+        g.setFont (sobre::text (12.0f));
+        g.setColour (out == editOut ? Colours::white : sobre::dim);
+        g.drawText (out ? "Out" : "In", tab (out), Justification::centred, false);
     }
 
-    g.setFont (monoFont (10.0f));
     const auto shown = grabbed >= 0 ? grabbed : hover;
-    const auto info = Rectangle<float> (98.0f, 9.0f, bounds.getWidth() - 112.0f, 18.0f);
 
     if (shown >= 0)
     {
@@ -275,14 +254,11 @@ void EqView::paint (Graphics& g)
         if (auto* gp = gainParam (shown))
             text << "  " << gp->getCurrentValueAsText();
 
-        g.setColour (bone);
-        g.drawText (text, info, Justification::centredRight, false);
+        sobre::write (g, text, a.getX(), 38.0f, sobre::mono (11.5f), sobre::ink, Justification::left);
     }
     else
     {
-        g.setColour (haze);
-        g.setFont (capsFont (9.0f));
-        g.drawText (editOut ? "EQ  -  THE REPEATS" : "EQ  -  INTO THE ECHO", info, Justification::centredRight, false);
+        sobre::write (g, editOut ? "EQ on repeats" : "EQ into the echo", a.getX(), 38.0f, sobre::text (13.0f), sobre::ink, Justification::left);
     }
 }
 

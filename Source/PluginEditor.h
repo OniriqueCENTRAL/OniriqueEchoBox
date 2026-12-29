@@ -46,14 +46,7 @@ private:
     using ButtonAttachment = AudioProcessorValueTreeState::ButtonAttachment;
     using SliderAttachment = AudioProcessorValueTreeState::SliderAttachment;
 
-    static constexpr int kNumPanels = 3;
-
     void timerCallback() override;
-    void paintHeader (Graphics&, Rectangle<int> header);
-    int titleRight() const;
-
-    /** Where a control of a family goes: its row, and its place in it. */
-    Rectangle<int> cell (int panel, int row, float column) const;
 
     /** Fills the preset menu from what is built in and what is on disk. */
     void refreshPresets();
@@ -86,13 +79,13 @@ private:
 
     // la barre « Nuit » (presets, IN, A/B, copier/coller, menu ⋯ avec la couleur de l'interface), à la place de l'en-tête
 
-    static constexpr int kBarUnits = 853;   // 50 points de haut = 68 pixels à la taille d'ouverture (1160)
+    static constexpr int kBarUnits = 1160;
+    static constexpr float kSheetWidth = 1160.0f, kSheetHeight = 720.0f;   // la fenêtre à 100 %
 
     static Image barSigil();
 
     onirique::nuit::Bar bar { processor.presets, processor.apvts, "ECHOBOX", barSigil(), kBarUnits, 1160 };
 
-    int headerHeight() const { return roundToInt (50.0f * (float) getWidth() / (float) kBarUnits); }
 
     EchoDisplay display;
     EqView eq { processor };    // IN and OUT, beside the screen
@@ -110,27 +103,26 @@ private:
 
     // The echo: how far apart, how many times, how much of it; on which
     // heads, on the beat or not, and held for good.
-    Knob time { "TIME" }, feedback { "FEEDBACK" }, mix { "MIX" }, delayOut { "DELAY OUT" };
-    TextButton syncButton { "SYNC" }, freezeButton { "FREEZE" }, pingButton { "PING-PONG" };
+    Knob time { "Time" }, feedback { "Feedback" }, mix { "Mix" }, delayOut { "Delay out" };
+    TextButton syncButton { "Sync" }, freezeButton { "Freeze" }, pingButton { "Ping-pong" };
     TextButton headButtons[ebx::kNumHeads];
     std::unique_ptr<ParameterAttachment> headsAttachment;
     int synced = -1;
 
     // The character, from digital to tape.
-    Knob character { {} };     // its panel says what it is
+    Knob character { "Character" };
     float shownCharacter = -1.0f;
 
     // The colour of the repeats.
-    Knob tone { "TONE" }, pitch { "PITCH" }, wobble { "WOBBLE" }, pingPong { "AMOUNT" }, space { "SPACE" };
+    Knob tone { "Tone" }, pitch { "Pitch" }, wobble { "Wobble" }, space { "Space" };
+    ValueField pingPong { "Amount" };     // how much of the ping-pong, under its button
 
     // The foot.
-    ValueField output { "OUT" };
+    ValueField output { "Output" };
 
     std::vector<std::unique_ptr<ButtonAttachment>> buttonAttachments;
     std::vector<std::unique_ptr<SliderAttachment>> sliderAttachments;
 
-    // Where the families are, set by resized().
-    Rectangle<int> panels[kNumPanels], headsHeading;
 
     //==============================================================================
     /** The description of whatever the pointer is resting on.
@@ -163,14 +155,6 @@ private:
     Point<int> restingAt;
     uint32 restingSince = 0;
 
-    /** The sigil with its ember glow already baked in, at twice the size it is
-        drawn so it stays sharp on a scaled display. */
-    Image logo;
-
-    /** When the editor opened: the light that runs along the foot of the
-        header, and the stars beside the name, keep time from here. */
-    double openedAt = Time::getMillisecondCounterHiRes();
-
     /** The licence badge and its activation page. Declared last and added
         last: it lies over everything else. */
     std::unique_ptr<onirique::license::Overlay> licenseOverlay;
@@ -179,7 +163,6 @@ private:
 
     int themeSeen = -1;
 
-    juce::Image daBackdrop;   // le fond de VOCALBOX, calculé une fois par taille
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (EchoBoxEditor)
 };
